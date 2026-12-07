@@ -1,8 +1,8 @@
 (tests
  (names test_block_calendar test_calendar_tools test_recurrence test_tui_frame
-  test_tui_widgets)
+  test_tui_widgets test_tui_app)
  (modules test_block_calendar test_calendar_tools test_recurrence
-  test_tui_frame test_tui_widgets)
+  test_tui_frame test_tui_widgets test_tui_app)
  (libraries when3meet notty notty.unix ounit2 ptime))
 
 (test
