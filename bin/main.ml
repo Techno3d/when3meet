@@ -4,12 +4,43 @@ open Lwt.Infix
 let optional_password password =
   if String.trim password = "" then None else Some password
 
+(** Open the sample week and print the user's final busy slots. *)
+let edit_calendar () =
+  let open When3meet.Block_calendar in
+  let dates =
+    [ "2026-12-06"; "2026-12-07"; "2026-12-08"; "2026-12-09";
+      "2026-12-10"; "2026-12-11"; "2026-12-12" ]
+  in
+  let events =
+    [
+      {
+        starts = { date = "2026-12-07"; seconds = 10 * 3600 };
+        ends = { date = "2026-12-07"; seconds = 11 * 3600 };
+      };
+    ]
+  in
+  let edits = Calendar_view.edit_week ~dates events in
+  let busy = Calendar_view.busy_slots ~dates events edits in
+  let clock seconds =
+    Printf.sprintf "%02d:%02d" (seconds / 3600) (seconds / 60 mod 60)
+  in
+  match busy with
+  | [] -> print_endline "You have no busy slots this week."
+  | slots ->
+      print_endline "\nYour busy slots:";
+      List.iter
+        (fun slot ->
+          Printf.printf "%s  %s-%s\n" slot.starts.date
+            (clock slot.starts.seconds) (clock slot.ends.seconds))
+        slots
+        
 (** Display the main menu after authentication. *)
 let rec main_menu client username =
   print_endline "\nWhat would you like to do?";
   print_endline "1. Create a session";
   print_endline "2. Join a session";
   print_endline "3. Quit";
+  print_endline "4. Edit my busy times (sample week)";
   print_string "\nEnter your choice: ";
   flush stdout;
 
@@ -19,6 +50,9 @@ let rec main_menu client username =
   | "3" ->
       print_endline "Goodbye!";
       Lwt.return_unit
+  | "4" ->
+      edit_calendar ();
+      main_menu client username
   | _ ->
       print_endline "Invalid choice. Please try again.";
       main_menu client username
