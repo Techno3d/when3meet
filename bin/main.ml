@@ -24,4 +24,14 @@ let () =
     ]
   in
 
-  Calendar_view.show_week ~dates events
+  let edits = Calendar_view.edit_week ~dates events in
+  let busy = Calendar_view.busy_slots ~dates events edits in
+  let clock seconds =
+    Printf.sprintf "%02d:%02d" (seconds / 3600) (seconds / 60 mod 60)
+  in
+  List.iter
+    (fun slot ->
+      Printf.printf "%s  %s-%s\n" slot.starts.date
+        (clock slot.starts.seconds)
+        (clock slot.ends.seconds))
+    busy

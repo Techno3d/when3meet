@@ -20,11 +20,14 @@ let overlaps event slot_start slot_end =
   compare_time event.starts slot_end < 0
   && compare_time slot_start event.ends < 0
 
-(** [render_week ~dates ~start_hour ~end_hour events] draws a week. [dates]
-    contains seven consecutive YYYY-MM-DD dates, Sunday first. *)
-let render_week ~dates ~start_hour ~end_hour events =
-  if List.length dates <> 7 then
-    invalid_arg "render_week: expected seven dates, Monday first";
+(** [render_week ~dates ~start_hour ~end_hour events] draws a week view of the
+    calendar. [dates] should contain seven consecutive YYYY-MM-DD dates, Sunday
+    first. [start_hour] and [end_hour] define the visible hour range. [events]
+    is a list of intervals to display. [override_busy] can be used to customize
+    the rendering of busy slots. *)
+let render_week ?(override_busy = fun _ _ -> None) ~dates ~start_hour ~end_hour
+    events =
+  if List.length dates <> 7 then invalid_arg "render_week: expected seven dates";
   if start_hour < 5 || end_hour > 24 || start_hour >= end_hour then
     invalid_arg "render_week: invalid hour range";
 
@@ -46,9 +49,13 @@ let render_week ~dates ~start_hour ~end_hour events =
     let render_cell date =
       let slot_start = { date; seconds = minute * 60 } in
       let slot_end = { date; seconds = (minute + slot_minutes) * 60 } in
-      if List.exists (fun event -> overlaps event slot_start slot_end) events
-      then cell busy_style "Busy"
-      else cell A.empty ""
+      let busy =
+        match override_busy date slot_start.seconds with
+        | Some edited_value -> edited_value
+        | None ->
+            List.exists (fun event -> overlaps event slot_start slot_end) events
+      in
+      if busy then cell busy_style "Busy" else cell A.empty ""
     in
     I.hcat (cell A.empty clock :: List.map render_cell dates)
   in
