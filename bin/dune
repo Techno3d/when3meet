@@ -1,4 +1,18 @@
 (executable
  (public_name when3meet-client)
  (name main)
- (libraries when3meet notty notty.unix))
+ (libraries
+  when3meet
+  notty
+  notty.unix
+  lwt
+  lwt.unix
+  lwt_ppx
+  yojson
+  websocket
+  websocket-lwt-unix
+  conduit-lwt-unix
+ipaddr
+uri
+mirage-crypto-rng.unix)
+ (preprocess (pps lwt_ppx)))
