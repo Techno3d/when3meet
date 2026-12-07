@@ -1,16 +1,19 @@
+open When3meet
+
+type user = {
+  name : string;
+  schedule : Calendar_tools.calendar_event list;
+}
+(** [user] is the name of a user and their ical schedule. *)
+
 type t = {
   name : string;
   pass_phrase : string option;
-  mutable users : string list;
+  mutable users : user list;
 }
 
-(* Start user*)
-
-type user = string
-(** [user] is the name of a user. *)
-
 (** [create_user name] returns a user with the given name. *)
-let create_user name = name
+let create_user name = { name; schedule = [] }
 
 (** [add_user session user] modifies session to add the user to the list, if the
     user hasn't already joined before. *)
@@ -20,7 +23,7 @@ let add_user session user =
   else ()
 
 (** [user_name user] returns the name of the user. *)
-let user_name user = user
+let user_name (user : user) = user.name
 
 (* End User *)
 

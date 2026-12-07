@@ -14,12 +14,16 @@ type create_request = {
 }
 [@@deriving yojson]
 
+type send_schedule = { schedule : Calendar_tools.calendar_event list }
+[@@deriving yojson]
+
 type user_list = string list [@@deriving yojson]
 
 type requests =
   | Authenticate of authenticate
   | Join of join_request
   | Create of create_request
+  | Send_schedule of send_schedule
   | List_session_users
 [@@deriving yojson]
 

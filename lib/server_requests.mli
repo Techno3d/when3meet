@@ -17,9 +17,13 @@ type create_request = {
   session_name : string;
   session_password : string option;
 }
-(** [create_session_request] is used for a client to request a session, creating
-    the session and adding them to the session's list of users. If the password
-    is set, then the session is password authenticated. *)
+(** [create_request] is used for a client to request a session, creating the
+    session and adding them to the session's list of users. If the password is
+    set, then the session is password authenticated. *)
+
+type send_schedule = { schedule : Calendar_tools.calendar_event list }
+(** [send_schedule] is used for an already authenticated client to send their
+    schedule using the ical format. *)
 
 (** [requests] is the base type of all possible requests that the server will
     accept. *)
@@ -27,6 +31,7 @@ type requests =
   | Authenticate of authenticate
   | Join of join_request
   | Create of create_request
+  | Send_schedule of send_schedule
   | List_session_users
 [@@deriving yojson]
 

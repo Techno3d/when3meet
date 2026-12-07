@@ -68,13 +68,13 @@ let handle_client session_table client =
                 (Server_requests.Malformed_message "Malformed JSON response")
           | Ok request ->
               begin match (request, !user, !session) with
-              | Server_requests.Authenticate request, None, _ -> begin
+              | Server_requests.Authenticate request, _, _ -> begin
                   user := Some (Session.create_user request.user_name);
                   send_status_frame client Server_requests.Success
                 end
-              | Server_requests.Authenticate _, Some _, _ -> begin
-                  send_status_frame client Server_requests.Already_authenticated
-                end
+              (* | Server_requests.Authenticate _, Some _, _ -> begin
+                 send_status_frame client Server_requests.Already_authenticated
+                 end *)
               | Server_requests.Join request, Some curr_user, _ ->
                   join_session_handler client request session_table curr_user
                     session
