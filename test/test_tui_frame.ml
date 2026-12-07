@@ -1,5 +1,6 @@
 open OUnit2
 open When3meet
+open Tui_testing
 
 let frame =
   Tui_frame.
@@ -11,25 +12,6 @@ let frame =
 
 let body = Notty.I.string Notty.A.empty "BODY"
 
-(* The text of one row, as a terminal without colours would show it. *)
-let row_text image row =
-  let width = Notty.I.width image in
-  let buffer = Buffer.create width in
-  Notty.Render.to_buffer buffer Notty.Cap.dumb (0, row) (width, 1) image;
-  Buffer.contents buffer
-
-let contains text part =
-  let n = String.length part in
-  let rec search i =
-    i + n <= String.length text && (String.sub text i n = part || search (i + 1))
-  in
-  search 0
-
-let assert_contains ~msg text part =
-  assert_bool
-    (Printf.sprintf "%s: expected %S in %S" msg part text)
-    (contains text part)
-
 let render ?(frame = frame) ?(body = body) width height =
   Tui_frame.render ~width ~height frame body
 
@@ -38,29 +20,27 @@ let layout_tests =
   >::: [
          ( "title_bar_is_the_first_row" >:: fun _ ->
            let top = row_text (render 40 10) 0 in
-           assert_contains ~msg:"title" top "When3Meet";
-           assert_contains ~msg:"status" top "chris" );
+           assert_contains top "When3Meet";
+           assert_contains top "chris" );
          ( "status_sits_at_the_right_edge" >:: fun _ ->
            let top = row_text (render 40 10) 0 in
            assert_equal ~printer:Fun.id "chris "
              (String.sub top (String.length top - 6) 6) );
          ( "body_starts_on_the_second_row" >:: fun _ ->
-           assert_contains ~msg:"body" (row_text (render 40 10) 1) "BODY" );
+           assert_contains (row_text (render 40 10) 1) "BODY" );
          ( "message_is_the_second_to_last_row" >:: fun _ ->
-           assert_contains ~msg:"message"
-             (row_text (render 40 10) 8)
-             "Session created." );
+           assert_contains (row_text (render 40 10) 8) "Session created." );
          ( "hints_are_the_last_row" >:: fun _ ->
            let bottom = row_text (render 40 10) 9 in
-           assert_contains ~msg:"key" bottom "q";
-           assert_contains ~msg:"label" bottom "Quit" );
+           assert_contains bottom "q";
+           assert_contains bottom "Quit" );
          ( "every_hint_is_shown" >:: fun _ ->
            let frame =
              { frame with hints = [ ("q", "Quit"); ("Enter", "Select") ] }
            in
            let bottom = row_text (render ~frame 40 10) 9 in
-           assert_contains ~msg:"first" bottom "Quit";
-           assert_contains ~msg:"second" bottom "Select" );
+           assert_contains bottom "Quit";
+           assert_contains bottom "Select" );
        ]
 
 let size_tests =
@@ -90,16 +70,15 @@ let size_tests =
                (List.init 50 (fun _ -> Notty.I.string Notty.A.empty "BODY"))
            in
            let image = render ~body 40 10 in
-           assert_contains ~msg:"last body row" (row_text image 7) "BODY";
-           assert_contains ~msg:"message" (row_text image 8) "Session created."
-         );
+           assert_contains (row_text image 7) "BODY";
+           assert_contains (row_text image 8) "Session created." );
          ( "wide_body_and_long_status_are_cropped" >:: fun _ ->
            let body = Notty.I.string Notty.A.empty (String.make 300 'x') in
            let frame = { frame with status = String.make 300 's' } in
            let image = render ~frame ~body 40 10 in
            assert_equal ~printer:string_of_int 40 (Notty.I.width image);
            (* The title wins when the two cannot both fit. *)
-           assert_contains ~msg:"title" (row_text image 0) "When3Meet" );
+           assert_contains (row_text image 0) "When3Meet" );
        ]
 
 let plain_tests =
@@ -124,8 +103,7 @@ let plain_tests =
              }
            in
            let image = render ~frame 40 10 in
-           assert_contains ~msg:"message" (row_text image 8) "line one line two"
-         );
+           assert_contains (row_text image 8) "line one line two" );
        ]
 
 let () =

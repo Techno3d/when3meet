@@ -1,30 +1,14 @@
 open OUnit2
 open When3meet
+open Tui_testing
 
-(* The text of one row, as a terminal without colours would show it. *)
-let row_text image row =
-  let width = Notty.I.width image in
-  let buffer = Buffer.create width in
-  Notty.Render.to_buffer buffer Notty.Cap.dumb (0, row) (width, 1) image;
-  Buffer.contents buffer
-
-let assert_text = assert_equal ~printer:(Printf.sprintf "%S")
-let assert_int = assert_equal ~printer:string_of_int
-
-(* Key presses, written the way the terminal reports them. *)
-let key k : Notty.Unescape.key = (k, [])
 let ctrl c : Notty.Unescape.key = (`ASCII c, [ `Ctrl ])
 let left = key (`Arrow `Left)
 let right = key (`Arrow `Right)
 let up = key (`Arrow `Up)
 let down = key (`Arrow `Down)
 let press keys box = List.fold_left Tui_input.handle box keys
-
-let type_text text box =
-  press
-    (List.map (fun c -> key (`ASCII c)) (List.of_seq (String.to_seq text)))
-    box
-
+let type_text text box = press (typing text) box
 let abc = type_text "abc" Tui_input.empty
 
 let input_editing_tests =
@@ -84,13 +68,6 @@ let input_editing_tests =
            assert_text "abcé" (Tui_input.text box);
            assert_int 4 (Tui_input.cursor box);
            assert_text "abc" (Tui_input.text (press [ key `Backspace ] box)) );
-         ( "of_string_puts_the_cursor_at_the_end" >:: fun _ ->
-           let box = Tui_input.of_string "café" in
-           assert_text "café" (Tui_input.text box);
-           assert_int 4 (Tui_input.cursor box) );
-         ( "of_string_replaces_text_that_cannot_be_drawn" >:: fun _ ->
-           assert_text "a b?" (Tui_input.text (Tui_input.of_string "a\nb\xff"))
-         );
        ]
 
 let draw ?mask ?(focused = true) ~width box =
@@ -165,7 +142,7 @@ let list_tests =
              (Tui_list.selected (Tui_list.handle ~count:2 last (key `Enter))) );
          ( "marks_only_the_selected_row" >:: fun _ ->
            let image =
-             Tui_list.render ~focused:true ~width:10 ~height:5 rows
+             Tui_list.render ~width:10 ~height:5 rows
                (moves [ down ] Tui_list.first)
            in
            assert_int 3 (Notty.I.height image);
@@ -174,7 +151,7 @@ let list_tests =
            assert_text "  Quit    " (row_text image 2) );
          ( "scrolls_to_keep_the_selection_visible" >:: fun _ ->
            let image =
-             Tui_list.render ~focused:true ~width:10 ~height:2 rows
+             Tui_list.render ~width:10 ~height:2 rows
                (moves [ key `End ] Tui_list.first)
            in
            assert_int 2 (Notty.I.height image);
@@ -182,8 +159,8 @@ let list_tests =
            assert_text "> Quit    " (row_text image 1) );
          ( "long_rows_are_cropped" >:: fun _ ->
            let image =
-             Tui_list.render ~focused:true ~width:6 ~height:5
-               [ "A very long row" ] Tui_list.first
+             Tui_list.render ~width:6 ~height:5 [ "A very long row" ]
+               Tui_list.first
            in
            assert_int 6 (Notty.I.width image);
            assert_text "> A ve" (row_text image 0) );

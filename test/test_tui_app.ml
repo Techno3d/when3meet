@@ -1,12 +1,14 @@
 open OUnit2
 open When3meet
+open Tui_testing
 
 let height = 24
-let assert_text = assert_equal ~printer:(Printf.sprintf "%S")
-let key k = `Key (k, [])
-let enter = key `Enter
-let down = key (`Arrow `Down)
+let press k = `Key (key k)
+let enter = press `Enter
+let down = press (`Arrow `Down)
+let escape = press `Escape
 let click y = `Mouse (`Press `Left, (5, y), [])
+let write text = List.map (fun k -> `Key k) (typing text)
 
 (* Feed events in order, ignoring what each one asks the caller to do. *)
 let after events model =
@@ -14,212 +16,288 @@ let after events model =
     (fun model event -> fst (Tui_app.handle ~height model event))
     model events
 
-let typing text =
-  List.map (fun c -> key (`ASCII c)) (List.of_seq (String.to_seq text))
+let action_of events model =
+  snd (Tui_app.handle ~height (after events model) enter)
 
-let action_name : Tui_app.action -> string = function
+let show : Tui_app.action -> string = function
   | Continue -> "Continue"
   | Quit -> "Quit"
   | Authenticate name -> Printf.sprintf "Authenticate %S" name
+  | Create_session (name, password) ->
+      Printf.sprintf "Create_session %S %S" name
+        (Option.value password ~default:"<none>")
+  | Join_session (name, password) ->
+      Printf.sprintf "Join_session %S %S" name
+        (Option.value password ~default:"<none>")
+  | Import_calendar path -> Printf.sprintf "Import_calendar %S" path
 
-let assert_action expected actual =
-  assert_equal ~printer:action_name expected actual
+let assert_action = assert_equal ~printer:show
 
+let screen model =
+  let width = 80 in
+  screen_text
+    (Tui_frame.render ~width ~height (Tui_app.frame model)
+       (Tui_app.view ~width ~height model))
+
+let assert_shows model part = assert_contains (screen model) part
 let status model = (Tui_app.frame model).status
-
-let on_login model =
-  match model.Tui_app.screen with
-  | Login _ -> true
-  | _ -> false
+let hints model = List.map snd (Tui_app.frame model).hints
 
 let on_menu model =
   match model.Tui_app.screen with
   | Menu _ -> true
-  | _ -> false
+  | Form _ -> false
 
-let typed_name model =
-  match model.Tui_app.screen with
-  | Login box -> Tui_input.text box
-  | Menu _ -> assert_failure "expected the login screen"
+(* The screens a user passes through. *)
+let signed_in = Tui_app.signed_in Tui_app.start ~name:"chris" Success
+let in_session = Tui_app.entered signed_in ~name:"cs3110" Success
 
-let menu = Tui_app.signed_in Tui_app.start ~name:"chris" Success
-
-(* Every row of the drawn screen, joined with newlines. *)
-let drawn model =
-  let width = 60 in
-  let image =
-    Tui_frame.render ~width ~height (Tui_app.frame model)
-      (Tui_app.view ~width ~height model)
+(* Menu rows, in the order they are drawn. *)
+let row label =
+  let rec find i = function
+    | [] -> assert_failure ("no menu row " ^ label)
+    | (l, _) :: _ when l = label -> i
+    | _ :: rest -> find (i + 1) rest
   in
-  let buffer = Buffer.create 2048 in
-  Notty.Render.to_buffer buffer Notty.Cap.dumb (0, 0) (width, height) image;
-  Buffer.contents buffer
+  find 0 Tui_app.choices
 
-let contains text part =
-  let n = String.length part in
-  let rec search i =
-    i + n <= String.length text && (String.sub text i n = part || search (i + 1))
-  in
-  search 0
+let open_row label model =
+  after (List.init (row label) (fun _ -> down) @ [ enter ]) model
 
-let assert_shows model part =
-  assert_bool
-    (Printf.sprintf "expected %S on screen" part)
-    (contains (drawn model) part)
+let create = open_row "Create a session" signed_in
+let join = open_row "Join a session" signed_in
+let import = open_row "Import my calendar" in_session
 
-let login_tests =
-  "login"
+let sign_in_tests =
+  "sign in"
   >::: [
-         ( "starts_on_login_signed_out" >:: fun _ ->
-           assert_bool "login screen" (on_login Tui_app.start);
+         ( "starts_signed_out_on_the_sign_in_form" >:: fun _ ->
            assert_text "not signed in" (status Tui_app.start);
-           assert_shows Tui_app.start "Username" );
-         ( "enter_asks_the_server_with_the_typed_name" >:: fun _ ->
-           let model = after (typing "chris") Tui_app.start in
+           assert_shows Tui_app.start "Username";
+           assert_equal [ "Sign in"; "Quit" ] (hints Tui_app.start) );
+         ( "enter_sends_the_trimmed_name" >:: fun _ ->
            assert_action (Authenticate "chris")
-             (snd (Tui_app.handle ~height model enter)) );
-         ( "the_name_is_trimmed" >:: fun _ ->
-           let model = after (typing "  chris  ") Tui_app.start in
-           assert_action (Authenticate "chris")
-             (snd (Tui_app.handle ~height model enter)) );
+             (action_of (write "  chris ") Tui_app.start) );
          ( "a_blank_name_is_refused_without_asking_the_server" >:: fun _ ->
            List.iter
              (fun text ->
                let model, action =
-                 Tui_app.handle ~height
-                   (after (typing text) Tui_app.start)
-                   enter
+                 Tui_app.handle ~height (after (write text) Tui_app.start) enter
                in
                assert_action Continue action;
-               assert_text "Enter a name to sign in." model.message)
+               assert_text "Fill in the username." model.message)
              [ ""; "   " ] );
-         ( "q_is_a_letter_here" >:: fun _ ->
-           let model, action =
-             Tui_app.handle ~height Tui_app.start (key (`ASCII 'q'))
-           in
-           assert_action Continue action;
-           assert_text "q" (typed_name model) );
-         ( "typed_text_appears_on_screen" >:: fun _ ->
-           assert_shows (after (typing "chris") Tui_app.start) "chris" );
-       ]
-
-let reply_tests =
-  "sign-in replies"
-  >::: [
+         ( "q_is_typed_not_quit" >:: fun _ ->
+           assert_shows (after (write "q") Tui_app.start) "q";
+           assert_action (Authenticate "q")
+             (action_of (write "q") Tui_app.start) );
+         ( "escape_quits" >:: fun _ ->
+           assert_action Quit
+             (snd (Tui_app.handle ~height Tui_app.start escape)) );
          ( "success_opens_the_menu" >:: fun _ ->
-           assert_bool "menu screen" (on_menu menu);
-           assert_text "chris" (status menu);
-           assert_text "Welcome, chris." menu.message );
-         ( "the_menu_lists_every_choice" >:: fun _ ->
-           List.iter (fun (_, label) -> assert_shows menu label) Tui_app.choices
-         );
-         ( "a_server_reason_is_shown_and_login_stays" >:: fun _ ->
-           let typed = after (typing "chris") Tui_app.start in
+           assert_bool "menu" (on_menu signed_in);
+           assert_text "chris" (status signed_in);
+           assert_text "Welcome, chris." signed_in.message;
+           List.iter
+             (fun (label, _) -> assert_shows signed_in label)
+             Tui_app.choices );
+         ( "a_refusal_keeps_the_form_and_what_was_typed" >:: fun _ ->
+           let typed = after (write "chris") Tui_app.start in
            let model =
              Tui_app.signed_in typed ~name:"chris"
                (Malformed_message "Enter a nonblank name")
            in
-           assert_bool "login screen" (on_login model);
            assert_text "Enter a nonblank name" model.message;
            assert_text "not signed in" (status model);
-           assert_text "chris" (typed_name model) );
-         ( "any_other_reply_is_a_failure" >:: fun _ ->
-           List.iter
-             (fun (reply, expected) ->
-               let model =
-                 Tui_app.signed_in Tui_app.start ~name:"chris" reply
-               in
-               assert_bool "login screen" (on_login model);
-               assert_text expected model.message)
-             [
-               ( Server_requests.Already_authenticated,
-                 "This connection is already signed in." );
-               (Not_authenticated, "Could not sign in.");
-               (Nonexistent_session, "Could not sign in.");
-             ] );
-         ( "a_failed_request_keeps_the_screen" >:: fun _ ->
-           let typed = after (typing "chris") Tui_app.start in
-           let model = Tui_app.failed typed "Lost connection to the server." in
-           assert_text "Lost connection to the server." model.message;
-           assert_text "chris" (typed_name model) );
+           assert_shows model "chris" );
        ]
 
 let menu_tests =
   "menu"
   >::: [
-         ( "unbuilt_choices_say_so" >:: fun _ ->
-           let model, action = Tui_app.handle ~height menu enter in
-           assert_action Continue action;
-           assert_text "Create a session: coming soon." model.message;
-           let model, _ = Tui_app.handle ~height (after [ down ] menu) enter in
-           assert_text "Join a session: coming soon." model.message );
-         ( "the_last_choice_quits" >:: fun _ ->
+         ( "actions_that_need_a_session_say_so" >:: fun _ ->
+           List.iter
+             (fun label ->
+               let model = open_row label signed_in in
+               assert_bool "still on the menu" (on_menu model);
+               assert_text "Create or join a session first." model.message)
+             [
+               "Import my calendar";
+               "Edit my busy times";
+               "Show group availability";
+             ] );
+         ( "unbuilt_actions_say_so_once_in_a_session" >:: fun _ ->
+           assert_text "Edit my busy times: coming soon."
+             (open_row "Edit my busy times" in_session).message );
+         ( "the_last_row_quits" >:: fun _ ->
+           assert_action Quit (action_of [ press `End ] signed_in);
            assert_action Quit
-             (snd (Tui_app.handle ~height (after [ key `End ] menu) enter)) );
-         ( "q_quits" >:: fun _ ->
+             (action_of (List.init 20 (fun _ -> down)) signed_in) );
+         ( "q_and_escape_quit" >:: fun _ ->
            assert_action Quit
-             (snd (Tui_app.handle ~height menu (key (`ASCII 'q')))) );
-         ( "the_selection_cannot_leave_the_list" >:: fun _ ->
-           let model = after (List.init 20 (fun _ -> down)) menu in
-           assert_action Quit (snd (Tui_app.handle ~height model enter)) );
+             (snd (Tui_app.handle ~height signed_in (press (`ASCII 'q'))));
+           assert_action Quit (snd (Tui_app.handle ~height signed_in escape)) );
          ( "clicking_a_row_chooses_it" >:: fun _ ->
-           (* Screen row 0 is the title bar and the first choice is drawn three
-              rows into the screen's own area, after a blank row and the
-              heading. *)
-           let model, action = Tui_app.handle ~height menu (click 5) in
-           assert_action Continue action;
-           assert_text "Join a session: coming soon." model.message;
-           assert_action Quit (snd (Tui_app.handle ~height menu (click 9))) );
+           (* Screen row 0 is the title bar; the first menu row is on row 4. *)
+           assert_shows (after [ click 4 ] signed_in) "Create a session. Leave";
+           assert_shows (after [ click 5 ] signed_in) "Join a session.";
+           assert_action Quit (snd (Tui_app.handle ~height signed_in (click 9)))
+         );
          ( "clicking_elsewhere_does_nothing" >:: fun _ ->
            List.iter
              (fun y ->
-               let model, action = Tui_app.handle ~height menu (click y) in
-               assert_action Continue action;
-               assert_text "Welcome, chris." model.message)
+               assert_bool "unchanged" (after [ click y ] signed_in = signed_in))
              [ 0; 1; 3; 10; 23 ] );
        ]
 
+let session_tests =
+  "create and join"
+  >::: [
+         ( "the_forms_ask_for_a_name_and_password" >:: fun _ ->
+           List.iter
+             (fun model ->
+               assert_shows model "Session name";
+               assert_shows model "Password")
+             [ create; join ];
+           assert_equal [ "Next"; "Create"; "Back" ] (hints create);
+           assert_equal [ "Next"; "Join"; "Back" ] (hints join) );
+         ( "tab_moves_to_the_password_which_is_hidden" >:: fun _ ->
+           let model =
+             after (write "cs3110" @ [ press `Tab ] @ write "secret") create
+           in
+           assert_shows model "cs3110";
+           assert_shows model "******";
+           assert_bool "password hidden"
+             (not (contains (screen model) "secret")) );
+         ( "enter_sends_the_name_and_password" >:: fun _ ->
+           let filled = write " cs3110 " @ [ press `Tab ] @ write "secret" in
+           assert_action
+             (Create_session ("cs3110", Some "secret"))
+             (action_of filled create);
+           assert_action
+             (Join_session ("cs3110", Some "secret"))
+             (action_of filled join) );
+         ( "a_blank_password_means_none" >:: fun _ ->
+           assert_action
+             (Create_session ("cs3110", None))
+             (action_of (write "cs3110") create);
+           assert_action
+             (Join_session ("cs3110", None))
+             (action_of (write "cs3110" @ [ press `Tab ] @ write "  ") join) );
+         ( "a_blank_name_is_refused" >:: fun _ ->
+           let model, action = Tui_app.handle ~height create enter in
+           assert_action Continue action;
+           assert_text "Fill in the session name." model.message );
+         ( "tab_wraps_and_the_arrows_move_between_boxes" >:: fun _ ->
+           let typed keys = after (keys @ write "x") create in
+           assert_action
+             (Create_session ("x", None))
+             (action_of [] (typed [ press `Tab; press `Tab ]));
+           assert_action
+             (Create_session ("x", None))
+             (action_of [] (typed [ down; press (`Arrow `Up) ])) );
+         ( "clicking_a_box_focuses_it" >:: fun _ ->
+           (* The boxes are on screen rows 4 and 6. *)
+           let model =
+             after ((click 6 :: write "pw") @ (click 4 :: write "room")) create
+           in
+           assert_action
+             (Create_session ("room", Some "pw"))
+             (action_of [] model) );
+         ( "escape_returns_to_the_menu" >:: fun _ ->
+           let model, action =
+             Tui_app.handle ~height (after (write "abc") create) escape
+           in
+           assert_action Continue action;
+           assert_bool "menu" (on_menu model) );
+         ( "success_returns_to_the_menu_in_the_session" >:: fun _ ->
+           assert_bool "menu" (on_menu in_session);
+           assert_text "chris in cs3110" (status in_session);
+           assert_text "You are in cs3110." in_session.message );
+         ( "each_refusal_is_explained_and_the_form_is_kept" >:: fun _ ->
+           let typed = after (write "cs3110") join in
+           List.iter
+             (fun (reply, expected) ->
+               let model = Tui_app.entered typed ~name:"cs3110" reply in
+               assert_text expected model.message;
+               assert_text "chris" (status model);
+               assert_shows model "cs3110")
+             [
+               ( Server_requests.Password_incorrect,
+                 "Incorrect session password." );
+               (Nonexistent_session, "That session does not exist.");
+               ( Session_already_exists,
+                 "A session with that name already exists." );
+               (Malformed_message "bad request", "bad request");
+             ] );
+       ]
+
+let import_tests =
+  "import"
+  >::: [
+         ( "enter_sends_the_path_as_typed" >:: fun _ ->
+           assert_shows import "File path";
+           assert_action (Import_calendar "~/week.ics")
+             (action_of (write "~/week.ics") import) );
+         ( "success_returns_to_the_menu_with_a_count" >:: fun _ ->
+           let model = Tui_app.imported import 4 in
+           assert_bool "menu" (on_menu model);
+           assert_text "Schedule saved (4 events)." model.message;
+           assert_text "chris in cs3110" (status model) );
+         ( "a_failure_keeps_the_path" >:: fun _ ->
+           let typed = after (write "nope.ics") import in
+           let model =
+             Tui_app.failed typed "nope.ics: No such file or directory"
+           in
+           assert_text "nope.ics: No such file or directory" model.message;
+           assert_action (Import_calendar "nope.ics") (action_of [] model) );
+       ]
+
 let anywhere_tests =
-  let both f =
-    f Tui_app.start;
-    f menu
+  let screens =
+    [ Tui_app.start; signed_in; in_session; create; join; import ]
   in
   "anywhere"
   >::: [
-         ( "escape_quits" >:: fun _ ->
-           both (fun model ->
-               assert_action Quit
-                 (snd (Tui_app.handle ~height model (key `Escape)))) );
          ( "ctrl_c_quits" >:: fun _ ->
-           both (fun model ->
+           List.iter
+             (fun model ->
                assert_action Quit
                  (snd
                     (Tui_app.handle ~height model
-                       (`Key (`ASCII 'C', [ `Ctrl ]))))) );
+                       (`Key (`ASCII 'C', [ `Ctrl ])))))
+             screens );
          ( "a_resize_changes_nothing" >:: fun _ ->
-           both (fun model ->
-               let after, action =
+           List.iter
+             (fun model ->
+               let same, action =
                  Tui_app.handle ~height model (`Resize (10, 5))
                in
                assert_action Continue action;
-               assert_bool "same screen" (after = model)) );
-         ( "hints_match_the_screen" >:: fun _ ->
-           let labels model = List.map snd (Tui_app.frame model).hints in
-           assert_equal [ "Sign in"; "Quit" ] (labels Tui_app.start);
-           assert_equal [ "Move"; "Select"; "Quit" ] (labels menu) );
-         ( "draws_in_a_tiny_terminal" >:: fun _ ->
-           both (fun model ->
+               assert_bool "unchanged" (same = model))
+             screens );
+         ( "draws_at_any_size" >:: fun _ ->
+           List.iter
+             (fun model ->
                List.iter
                  (fun (width, height) ->
                    let image =
                      Tui_frame.render ~width ~height (Tui_app.frame model)
                        (Tui_app.view ~width ~height model)
                    in
-                   assert_equal ~printer:string_of_int height
-                     (Notty.I.height image))
-                 [ (0, 0); (4, 2); (10, 4) ]) );
+                   assert_int width (Notty.I.width image);
+                   assert_int height (Notty.I.height image))
+                 [ (0, 0); (4, 2); (10, 4); (80, 24); (200, 60) ])
+             screens );
        ]
 
 let () =
   run_test_tt_main
-    ("tui_app" >::: [ login_tests; reply_tests; menu_tests; anywhere_tests ])
+    ("tui_app"
+    >::: [
+           sign_in_tests;
+           menu_tests;
+           session_tests;
+           import_tests;
+           anywhere_tests;
+         ])

@@ -1,43 +1,22 @@
 open Notty
 
-(** A one-line text box. The value holds the text and where the cursor is;
-    [handle] applies one key press and [render] draws it. Nothing here reads
-    input or touches the terminal. *)
+(** A one-line text box: the text typed so far and where the cursor is. *)
 
 type t = {
-  before : string list;
-      (** The characters left of the cursor, nearest first. *)
-  after : string list;  (** The characters from the cursor onwards. *)
+  before : string list;  (** Characters left of the cursor, nearest first. *)
+  after : string list;  (** Characters from the cursor onwards. *)
 }
-(** Each list element is one character, encoded as UTF-8. *)
+(** Splitting the text at the cursor makes every edit a change to the head of a
+    list. Each element is one character, which may be several bytes of UTF-8. *)
 
 let empty = { before = []; after = [] }
-
-(* Split valid UTF-8 text into its characters. *)
-let characters text =
-  let rec split i acc =
-    if i >= String.length text then List.rev acc
-    else
-      let n = Uchar.utf_decode_length (String.get_utf_8_uchar text i) in
-      split (i + n) (String.sub text i n :: acc)
-  in
-  split 0 []
-
-(** [of_string text] is a box holding [text] with the cursor at the end.
-    Characters that cannot be drawn are replaced as in {!Tui_frame.plain}. *)
-let of_string text =
-  { before = List.rev (characters (Tui_frame.plain text)); after = [] }
-
-(** [text box] is what has been typed. *)
 let text box = String.concat "" (List.rev_append box.before box.after)
-
-(** [length box] is the number of characters typed. *)
 let length box = List.length box.before + List.length box.after
 
 (** [cursor box] is the number of characters left of the cursor. *)
 let cursor box = List.length box.before
 
-(* The text a key types, if it types any. *)
+(* The character a key types, if it types one. *)
 let typed = function
   | `ASCII c when c >= ' ' && c < '\x7f' -> Some (String.make 1 c)
   | `Uchar u when Uchar.to_int u >= 0xa0 ->
@@ -46,11 +25,10 @@ let typed = function
       Some (Buffer.contents buffer)
   | _ -> None
 
-(** [handle box key] is [box] after one key press: typing inserts at the cursor,
-    Backspace and Delete remove a character, and the Left, Right, Home and End
-    keys move the cursor. Any other key, including one pressed with Ctrl or
-    Meta, leaves the box unchanged, so the caller can give keys such as Enter
-    and Tab their own meaning. *)
+(** [handle box key] is [box] after one key press. Typing inserts at the cursor;
+    Backspace, Delete, Left, Right, Home and End edit and move as usual. Any
+    other key leaves the box unchanged, so the caller can give Enter and Tab
+    their own meaning. *)
 let handle box ((key, mods) : Unescape.key) =
   if List.mem `Ctrl mods || List.mem `Meta mods then box
   else
@@ -68,29 +46,23 @@ let handle box ((key, mods) : Unescape.key) =
         | Some c -> { box with before = c :: box.before }
         | None -> box)
 
-let field_style = A.(st underline)
-let cursor_style = A.(st reverse)
-
 (** [render ?mask ~focused ~width box] draws the box as one row exactly [width]
-    columns wide. When [focused] the cursor is highlighted. When the text is
-    longer than the box it scrolls so the cursor stays in view. With [mask]
-    every character is drawn as [*], for passwords. Scrolling counts characters,
-    so text with double-width characters may be cropped early. *)
+    columns wide, highlighting the cursor when [focused]. Long text scrolls to
+    keep the cursor in view. With [mask] every character is drawn as [*]. *)
 let render ?(mask = false) ~focused ~width box =
   if width <= 0 then I.empty
   else
+    let field = A.(st underline) in
     let cursor = cursor box in
     let start = max 0 (cursor - width + 1) in
-    (* The extra cell gives the cursor somewhere to sit after the last
-       character. *)
-    let cells = List.rev_append box.before box.after @ [ " " ] in
+    let characters = List.rev_append box.before box.after in
+    (* One extra cell, so the cursor can sit after the last character. *)
     let cell i c =
       if i < start || i >= start + width then I.empty
-      else
-        let style =
-          if focused && i = cursor then cursor_style else field_style
-        in
-        I.string style (if mask && i < List.length cells - 1 then "*" else c)
+      else if focused && i = cursor then I.string A.(st reverse) c
+      else I.string field c
     in
-    let fill = I.char field_style ' ' width 1 in
-    I.hsnap ~align:`Left width I.(hcat (List.mapi cell cells) </> fill)
+    let shown = List.map (fun c -> if mask then "*" else c) characters in
+    let fill = I.char field ' ' width 1 in
+    I.hsnap ~align:`Left width
+      I.(hcat (List.mapi cell (shown @ [ " " ])) </> fill)

@@ -14,14 +14,37 @@ let ask request =
   | Failure reason -> Error reason
   | End_of_file | Unix.Unix_error _ -> Error "Lost connection to the server."
 
-(* Carry out what a screen asked for and give it the server's answer. *)
+(* Carry out what a screen asked for and give it the outcome. *)
 let perform client model (action : Tui_app.action) =
+  let reply request answered =
+    match ask request with
+    | Ok reply -> answered reply
+    | Error reason -> Tui_app.failed model reason
+  in
   match action with
   | Continue | Quit -> model
-  | Authenticate name -> (
-      match ask (fun () -> Client.authenticate client name) with
-      | Ok reply -> Tui_app.signed_in model ~name reply
-      | Error reason -> Tui_app.failed model reason)
+  | Authenticate name ->
+      reply
+        (fun () -> Client.authenticate client name)
+        (Tui_app.signed_in model ~name)
+  | Create_session (name, password) ->
+      reply
+        (fun () -> Client.create_session client name password)
+        (Tui_app.entered model ~name)
+  | Join_session (name, password) ->
+      reply
+        (fun () -> Client.join_session client name password)
+        (Tui_app.entered model ~name)
+  | Import_calendar path -> (
+      match Calendar_file.load path with
+      | exception (Failure reason | Sys_error reason) ->
+          Tui_app.failed model reason
+      | events ->
+          reply
+            (fun () -> Client.save_schedule client events)
+            (function
+              | Success -> Tui_app.imported model (List.length events)
+              | refused -> Tui_app.failed model (Tui_app.explain refused)))
 
 let screens client =
   let term = Term.create ~mouse:true () in
