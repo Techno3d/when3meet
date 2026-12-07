@@ -21,15 +21,15 @@ let overlaps event slot_start slot_end =
   && compare_time slot_start event.ends < 0
 
 (** [render_week ~dates ~start_hour ~end_hour events] draws a week. [dates]
-    contains seven consecutive YYYY-MM-DD dates, Monday first. *)
+    contains seven consecutive YYYY-MM-DD dates, Sunday first. *)
 let render_week ~dates ~start_hour ~end_hour events =
   if List.length dates <> 7 then
     invalid_arg "render_week: expected seven dates, Monday first";
-  if start_hour < 0 || end_hour > 24 || start_hour >= end_hour then
+  if start_hour < 5 || end_hour > 24 || start_hour >= end_hour then
     invalid_arg "render_week: invalid hour range";
 
   let slot_minutes = 30 in
-  let days = [ "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat"; "Sun" ] in
+  let days = [ "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" ] in
   let busy_style = A.(fg white ++ bg blue) in
   let header_style = A.(st bold) in
 
