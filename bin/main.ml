@@ -135,8 +135,8 @@ let rec main_menu client =
           | exn -> Lwt.fail exn)
       >>= fun () -> main_menu client
 
-(** Authenticate the user and start the application. *)
-let () =
+(** Authenticate the user and start the prompt-based client. *)
+let prompts () =
   Mirage_crypto_rng_unix.use_default ();
 
   Lwt_main.run
@@ -158,3 +158,7 @@ let () =
       | _ ->
           print_endline "Authentication failed.";
           Lwt.return_unit )
+
+(** [--tui] opens the full-screen client, which is still being built. Without
+    it the client keeps its prompts. *)
+let () = if Array.mem "--tui" Sys.argv then App.run () else prompts ()
