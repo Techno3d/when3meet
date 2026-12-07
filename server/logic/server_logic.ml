@@ -50,6 +50,31 @@ let list_session_users_handler client (session : Session.t) =
   in
   Websocket_lwt_unix.Connected_client.send client user_frame
 
+let get_cal_rle_handler client (session : Session.t)
+    (request : Server_requests.calendar_rle_request) =
+  let cal_rle =
+    Calendar_tools.create_calendar_rle
+      ~window:request.interval
+        (* ~default_timezone:request.timezone TODO: Possible make a real
+           resolver *)
+      ~default_timezone:"UTC"
+      (session |> Session.session_users
+      |> List.map (fun x -> Session.named_calendar x))
+  in
+  let cal_rle =
+    match cal_rle with
+    | Ok cal_rle -> Server_requests.RLESuccess cal_rle
+    | Error msg -> Server_requests.RLEFail msg
+  in
+  let frame =
+    Websocket.Frame.create ~opcode:Websocket.Frame.Opcode.Text
+      ~content:
+        (cal_rle |> Server_requests.calendar_rle_response_to_yojson
+       |> Yojson.Safe.pretty_to_string)
+      ()
+  in
+  Websocket_lwt_unix.Connected_client.send client frame
+
 (** [handle_client client] handles an incoming websocket connection. The
     connection is kept until we recieve a close code from the client. *)
 let handle_client session_table client =
@@ -81,6 +106,14 @@ let handle_client session_table client =
               | Server_requests.Create request, Some curr_user, _ ->
                   create_session_handler client request session_table curr_user
                     session
+              | Server_requests.Send_schedule request, Some curr_user, _ ->
+              begin
+                  Session.change_user_schedule curr_user request.schedule;
+                  send_status_frame client Server_requests.Success
+                end
+              | Server_requests.Send_schedule request, None, _ -> begin
+                  send_status_frame client Server_requests.Not_authenticated
+                end
               | Server_requests.Join _, None, _
               | Server_requests.Create _, None, _ -> begin
                   send_status_frame client Server_requests.Not_authenticated
@@ -90,6 +123,17 @@ let handle_client session_table client =
                 end
               | Server_requests.List_session_users, _, _ -> begin
                   send_status_frame client Server_requests.Nonexistent_session
+                end
+              | ( Server_requests.Get_cal_rle request,
+                  Some curr_user,
+                  Some curr_sess ) -> begin
+                  get_cal_rle_handler client curr_sess request
+                end
+              | Server_requests.Get_cal_rle request, Some _, None -> begin
+                  send_status_frame client Server_requests.Nonexistent_session
+                end
+              | Server_requests.Get_cal_rle request, None, _ -> begin
+                  send_status_frame client Server_requests.Not_authenticated
                 end
               end
         in

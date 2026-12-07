@@ -17,6 +17,17 @@ type create_request = {
 type send_schedule = { schedule : Calendar_tools.calendar_event list }
 [@@deriving yojson]
 
+type calendar_rle_request = {
+  interval : Calendar_tools.interval;
+  timezone : string;
+}
+[@@deriving yojson]
+
+type calendar_rle_response =
+  | RLESuccess of Calendar_tools.calendar_rle
+  | RLEFail of string
+[@@deriving yojson]
+
 type user_list = string list [@@deriving yojson]
 
 type requests =
@@ -24,6 +35,7 @@ type requests =
   | Join of join_request
   | Create of create_request
   | Send_schedule of send_schedule
+  | Get_cal_rle of calendar_rle_request
   | List_session_users
 [@@deriving yojson]
 
