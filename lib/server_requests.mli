@@ -17,9 +17,27 @@ type create_request = {
   session_name : string;
   session_password : string option;
 }
-(** [create_session_request] is used for a client to request a session, creating
-    the session and adding them to the session's list of users. If the password
-    is set, then the session is password authenticated. *)
+(** [create_request] is used for a client to request a session, creating the
+    session and adding them to the session's list of users. If the password is
+    set, then the session is password authenticated. *)
+
+type send_schedule = { schedule : Calendar_tools.calendar_event list }
+(** [send_schedule] is used for an already authenticated client to send their
+    schedule using the ical format. *)
+
+type calendar_rle_request = {
+  interval : Calendar_tools.interval;
+  timezone : string;
+}
+(** [calendar_rle_request] is used for an already authenticated client that is
+    connected to a session to get information about when users in that session
+    are free. *)
+
+(** [calendar_rle_response] is the response that a client can expect back. *)
+type calendar_rle_response =
+  | RLESuccess of Calendar_tools.calendar_rle
+  | RLEFail of string
+[@@deriving yojson]
 
 (** [requests] is the base type of all possible requests that the server will
     accept. *)
@@ -27,6 +45,8 @@ type requests =
   | Authenticate of authenticate
   | Join of join_request
   | Create of create_request
+  | Send_schedule of send_schedule
+  | Get_cal_rle of calendar_rle_request
   | List_session_users
 [@@deriving yojson]
 

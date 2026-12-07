@@ -2,41 +2,50 @@
    machine-local timezone state and provider-specific calendar formats. The
    public contract and examples live beside each declaration in the .mli. *)
 
+open Yojson.Basic.Util
+
 type date = {
   year : int;
   month : int;
   day : int;
 }
+[@@deriving yojson]
 
 type time = {
   hour : int;
   minute : int;
   second : int;
 }
+[@@deriving yojson]
 
 type timezone =
   | Utc
   | Floating
   | Tzid of string
+[@@deriving yojson]
 
 type date_time = {
   date : date;
   time : time;
   timezone : timezone;
 }
+[@@deriving yojson]
 
 type temporal =
   | Date of date
   | Date_time of date_time
+[@@deriving yojson]
 
 type status =
   | Confirmed
   | Tentative
   | Cancelled
+[@@deriving yojson]
 
 type transparency =
   | Opaque
   | Transparent
+[@@deriving yojson]
 
 type calendar_event = {
   uid : string;
@@ -48,24 +57,28 @@ type calendar_event = {
   status : status;
   transparency : transparency;
 }
+[@@deriving yojson]
 
 type interval = {
   start_time : int64;
   end_time : int64;
 }
+[@@deriving yojson]
 
 type named_calendar = {
   name : string;
   events : calendar_event list;
 }
+[@@deriving yojson]
 
 type calendar_run = {
   start_time : int64;
   end_time : int64;
   names_free : string list;
 }
+[@@deriving yojson]
 
-type calendar_rle = calendar_run list
+type calendar_rle = calendar_run list [@@deriving yojson]
 
 type timezone_resolver =
   tzid:string -> date:date -> time:time -> (int64, string) result

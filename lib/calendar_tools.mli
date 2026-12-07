@@ -22,6 +22,7 @@ type date = {
   month : int;
   day : int;
 }
+[@@deriving yojson]
 (** Gregorian civil date, with year 1--9999. *)
 
 type time = {
@@ -29,6 +30,7 @@ type time = {
   minute : int;
   second : int;
 }
+[@@deriving yojson]
 (** Clock time: hour 0--23, minute and second 0--59. *)
 
 (** [Floating] has no timezone until the caller supplies one. [Tzid name]
@@ -38,26 +40,31 @@ type timezone =
   | Utc
   | Floating
   | Tzid of string
+[@@deriving yojson]
 
 type date_time = {
   date : date;
   time : time;
   timezone : timezone;
 }
+[@@deriving yojson]
 
 (** A [Date] is an all-day boundary, not UTC midnight. *)
 type temporal =
   | Date of date
   | Date_time of date_time
+[@@deriving yojson]
 
 type status =
   | Confirmed
   | Tentative
   | Cancelled
+[@@deriving yojson]
 
 type transparency =
   | Opaque
   | Transparent
+[@@deriving yojson]
 
 type calendar_event = {
   uid : string;
@@ -69,6 +76,7 @@ type calendar_event = {
   status : status;
   transparency : transparency;
 }
+[@@deriving yojson]
 (** An iCalendar-style VEVENT. [dtend] is exclusive when present. An all-day
     event without [dtend] occupies one civil day; a timed event without [dtend]
     is instantaneous and occupies no interval. An implicit all-day end must
@@ -85,12 +93,14 @@ type interval = {
   start_time : int64;
   end_time : int64;
 }
+[@@deriving yojson]
 (** A positive-length interval of POSIX seconds. *)
 
 type named_calendar = {
   name : string;
   events : calendar_event list;
 }
+[@@deriving yojson]
 (** A caller-owned identity and its events. Names must be distinct, nonblank,
     valid UTF-8 strings. The module never invents names or takes them from event
     summaries. *)
@@ -100,8 +110,9 @@ type calendar_run = {
   end_time : int64;
   names_free : string list;
 }
+[@@deriving yojson]
 
-type calendar_rle = calendar_run list
+type calendar_rle = calendar_run list [@@deriving yojson]
 (** Consecutive runs of identical [names_free], in chronological order. Within
     each run, names follow the caller's calendar order. An empty list means none
     of the supplied calendars is free in that interval. *)
