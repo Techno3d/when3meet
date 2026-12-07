@@ -1,11 +1,11 @@
-(** Pure calendar validation, conversion, and availability calculations.
+(** Calendar validation, conversion, and availability calculations.
 
     Uses Yojson for JSON, Ptime for dates, and the [icalendar] package for
-    importing calendars. Install dependencies with
-    [opam install yojson ptime icalendar.0.1.13]. Parsing follows those
-    libraries' behavior; this module adds the event and availability rules
-    below. It performs no I/O or recurrence expansion. Fallible operations
-    return [Error message]. Input-size limits belong to the caller.
+    importing calendars. Install dependencies with [opam install . --deps-only].
+    Parsing follows those libraries' behavior; this module adds the event and
+    availability rules below. Recurring imports use the calendar’s civil clock
+    and Timedesc. Fallible operations return [Error message]. Input-size limits
+    belong to the caller.
 
     The OCaml representation follows iCalendar concepts rather than an API
     provider's event format. In particular, dates, floating local times, UTC
@@ -129,7 +129,7 @@ val validate_event : calendar_event -> (unit, string) result
 (** Validate a directly constructed event's dates, timezone consistency, UID,
     metadata and endpoint order. This performs no timezone resolution. *)
 
-val validate_ical : string -> (unit, string) result
+val validate_ical : ?window:interval -> string -> (unit, string) result
 (** Parse and validate using the same import path as {!ical_to_events}. *)
 
 val validate_json : string -> (unit, string) result
@@ -138,10 +138,19 @@ val validate_json : string -> (unit, string) result
     checking. A syntactically valid number, boolean, or unrelated object fails.
 *)
 
-val ical_to_event : string -> (calendar_event, string) result
+val default_recurrence_window : unit -> interval
+(** From January 1 of the previous UTC year through January 1 of the year after
+    next (exclusive). Used when importing a series without a window. *)
+
+val ical_to_event :
+  ?window:interval -> string -> (calendar_event, string) result
 (** Import exactly one event from a VCALENDAR; zero or multiple events fail. *)
 
-val ical_to_events : string -> (calendar_event list, string) result
+val ical_to_events :
+  ?window:interval ->
+  ?utc:bool ->
+  string ->
+  (calendar_event list, string) result
 (** Import events using [Icalendar.parse], then validate the translated records.
     The library handles file structure, folding, escaping and properties. A
     VCALENDAR wrapper with at least one component is required; standalone
@@ -152,10 +161,15 @@ val ical_to_events : string -> (calendar_event list, string) result
     metadata, alarms and non-event components are ignored. Named zones still
     require the caller's resolver for availability calculations.
 
-    Recurrence and DURATION are rejected because this event model does not
-    expand them. Unsupported or malformed scheduling properties fail rather than
-    silently changing occupied time. Other parsing behavior, including duplicate
-    properties and calendar headers, follows the library. *)
+    Recurring exports expand into the same event type. [?window] selects
+    occurrences overlapping a half-open interval; independent appointments are
+    retained at any date. By default, use {!default_recurrence_window}. Floating
+    times use UTC. Named local recurrence times follow their zone's clock before
+    conversion to UTC. [~utc:true] also resolves explicit TZIDs on standalone
+    appointments, as used by the terminal client. Instances retain the source
+    UID. Standalone UTC and floating events outside a series use DTEND. Bulk
+    edits using [RANGE=THISANDFUTURE] return an import error. Errors reject the
+    entire import. *)
 
 val event_to_json : calendar_event -> (string, string) result
 (** Validate and encode a single event as compact JSON. The event fields are
@@ -179,7 +193,7 @@ val events_to_json : calendar_event list -> (string, string) result
 (** Validate and encode an array, preserving input order and duplicate UIDs. An
     empty list encodes as an empty JSON array. *)
 
-val ical_to_json : string -> (string, string) result
+val ical_to_json : ?window:interval -> string -> (string, string) result
 (** Equivalent to [ical_to_events] followed by [events_to_json]. Always emits an
     array, including for one event, so calendar cardinality is unambiguous. *)
 
@@ -252,17 +266,17 @@ val create_calendar_rle :
 
     Example integration, where the backend supplies identities and event lists:
     {[
-    let availability ~window arjun_events maya_events =
+    let availability ~window mark_events maya_events =
       create_calendar_rle ~default_timezone:"UTC" ~window
         [
-          { name = "Arjun"; events = arjun_events };
+          { name = "Mark"; events = mark_events };
           { name = "Maya"; events = maya_events };
         ]
     ]}
-    For a window from second 0 to 30, suppose Arjun is busy from 0 to 10 and
-    Maya is busy from 10 to 20. Only Maya is free from 0 to 10; only Arjun is
+    For a window from second 0 to 30, suppose Mark is busy from 0 to 10 and
+    Maya is busy from 10 to 20. Only Maya is free from 0 to 10; only Mark is
     free from 10 to 20; both are free from 20 to 30. All ends are exclusive. The
-    final run orders the names as Arjun then Maya. *)
+    final run orders the names as Mark then Maya. *)
 
 val rle_to_json : calendar_rle -> (string, string) result
 (** Encode objects of the following shape as a JSON array:

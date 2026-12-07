@@ -1,6 +1,7 @@
 (** [Server_requests] represents the types of messages the server expects. *)
 
-open Yojson.Basic.Util
+val port : unit -> int
+(** WebSocket port shared by the client and server (default 5000). *)
 
 type authenticate = { user_name : string }
 (** [authenticate] is a request used to get the user's name for session. *)
@@ -22,6 +23,7 @@ type create_request = {
     set, then the session is password authenticated. *)
 
 type send_schedule = { schedule : Calendar_tools.calendar_event list }
+[@@deriving yojson]
 (** [send_schedule] is used for an already authenticated client to send their
     schedule using the ical format. *)
 
@@ -46,6 +48,7 @@ type requests =
   | Join of join_request
   | Create of create_request
   | Send_schedule of send_schedule
+  | Get_schedule
   | Get_cal_rle of calendar_rle_request
   | List_session_users
 [@@deriving yojson]

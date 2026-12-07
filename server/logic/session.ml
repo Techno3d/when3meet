@@ -13,14 +13,24 @@ type t = {
 }
 
 (** [create_user name] returns a user with the given name. *)
-let create_user name = { name; schedule = [] }
+let create_user name = { name = String.trim name; schedule = [] }
 
-(** [add_user session user] modifies session to add the user to the list, if the
-    user hasn't already joined before. *)
+let same_name (a : user) (b : user) = a.name = b.name
+
+(** Each room owns its calendars. A returning name keeps its existing one. *)
 let add_user session user =
-  if List.for_all (fun u -> u <> user) session.users then
-    session.users <- user :: session.users
-  else ()
+  if not (List.exists (same_name user) session.users) then
+    session.users <- create_user user.name :: session.users
+
+(** [room_member room user] retrieves the calendar owner after a successful
+    create or join. *)
+let room_member room user = List.find (same_name user) room.users
+
+let join session user password =
+  if session.pass_phrase <> password then false
+  else (
+    add_user session user;
+    true)
 
 let change_user_schedule user schedule = user.schedule <- schedule
 
@@ -39,4 +49,4 @@ let session_name (session : t) = session.name
 let session_users session = session.users
 
 (** [create_session name] creates a session with the given name. *)
-let create_session name = { name; pass_phrase = None; users = [] }
+let create_session ?pass_phrase name = { name; pass_phrase; users = [] }

@@ -1,116 +1,139 @@
 open Lwt.Infix
+open When3meet
 
-(** Convert an empty password into None. *)
-let optional_password password =
+let prompt text =
+  print_string text;
+  flush stdout;
+  read_line ()
+
+let password_prompt () =
+  let password = prompt "Enter session password (leave blank for none): " in
   if String.trim password = "" then None else Some password
 
-(** Open the sample week and print the user's final busy slots. *)
-let edit_calendar () =
-  let open When3meet.Block_calendar in
-  let dates =
-    [ "2026-12-06"; "2026-12-07"; "2026-12-08"; "2026-12-09";
-      "2026-12-10"; "2026-12-11"; "2026-12-12" ]
+let save client events =
+  Client.save_schedule client events >|= function
+  | Server_requests.Success ->
+      Printf.printf "Schedule saved (%d events).\n" (List.length events)
+  | Malformed_message msg -> print_endline msg
+  | _ -> print_endline "Create or join a session first."
+
+let import_calendar client =
+  let path = String.trim (prompt "Calendar path (.ics or .json): ") in
+  let n = String.length path in
+  let path =
+    if n >= 2 && (path.[0] = '"' || path.[0] = '\'') && path.[n - 1] = path.[0]
+    then String.sub path 1 (n - 2)
+    else path
   in
-  let events =
-    [
-      {
-        starts = { date = "2026-12-07"; seconds = 10 * 3600 };
-        ends = { date = "2026-12-07"; seconds = 11 * 3600 };
-      };
-    ]
+  let path =
+    if String.starts_with ~prefix:"~/" path then
+      Filename.concat (Unix.getpwuid (Unix.getuid ())).pw_dir
+        (String.sub path 2 (String.length path - 2))
+    else path
   in
-  let edits = Calendar_view.edit_week ~dates events in
-  let busy = Calendar_view.busy_slots ~dates events edits in
-  let clock seconds =
-    Printf.sprintf "%02d:%02d" (seconds / 3600) (seconds / 60 mod 60)
+  let parse =
+    match String.lowercase_ascii (Filename.extension path) with
+    | ".ics" | ".ical" ->
+        fun data -> Calendar_tools.ical_to_events ~utc:true data
+    | ".json" -> Calendar_tools.json_to_events
+    | _ -> failwith "Choose an .ics, .ical, or .json file."
   in
-  match busy with
-  | [] -> print_endline "You have no busy slots this week."
-  | slots ->
-      print_endline "\nYour busy slots:";
+  let data = In_channel.with_open_bin path In_channel.input_all in
+  if String.trim data = "" then failwith "This calendar file is empty.";
+  match parse data with
+  | Error reason -> failwith reason
+  | Ok events -> save client events
+
+let choose_week () =
+  let dates, week =
+    Week_schedule.week
+      (prompt "Date in the week (YYYY-MM-DD, Enter for today): ")
+  in
+  let imported = Calendar_tools.default_recurrence_window () in
+  if week.start_time < imported.start_time || week.end_time > imported.end_time
+  then
+    Printf.printf "Recurring events may be missing outside %s to %s UTC.\n"
+      (Week_schedule.label imported.start_time)
+      (Week_schedule.label imported.end_time);
+  (dates, week)
+
+let edit_calendar client =
+  Client.get_schedule client >>= fun events ->
+  let dates, _ = choose_week () in
+  Printf.printf "Editing the week of %s UTC. Press q to save.\n%!"
+    (List.hd dates);
+  save client (Week_schedule.edit dates events)
+
+let show_availability client =
+  let _, window = choose_week () in
+  Client.availability client window >|= function
+  | Server_requests.RLEFail reason -> print_endline reason
+  | RLESuccess runs ->
+      print_endline "Group availability (UTC):";
       List.iter
-        (fun slot ->
-          Printf.printf "%s  %s-%s\n" slot.starts.date
-            (clock slot.starts.seconds) (clock slot.ends.seconds))
-        slots
-        
+        (fun (run : Calendar_tools.calendar_run) ->
+          Printf.printf "%s to %s  Free: %s\n"
+            (Week_schedule.label run.start_time)
+            (Week_schedule.label run.end_time)
+            (if run.names_free = [] then "nobody"
+             else String.concat ", " run.names_free))
+        runs
+
+let create_session_menu client =
+  let name = prompt "\nEnter session name: " in
+  let password = password_prompt () in
+  print_endline "\nCreating session...";
+  Client.create_session client name password >|= function
+  | Server_requests.Success -> print_endline "Session created successfully!"
+  | Session_already_exists ->
+      print_endline "A session with that name already exists."
+  | Not_authenticated -> print_endline "You must authenticate first."
+  | Malformed_message msg -> Printf.printf "Server error: %s\n" msg
+  | _ -> print_endline "Something went wrong creating the session."
+
+let join_session_menu client =
+  let code = prompt "\nEnter session code: " in
+  let password = password_prompt () in
+  print_endline "\nJoining session...";
+  Client.join_session client code password >|= function
+  | Server_requests.Success -> print_endline "Joined session successfully!"
+  | Nonexistent_session -> print_endline "That session does not exist."
+  | Password_incorrect -> print_endline "Incorrect session password."
+  | Not_authenticated -> print_endline "You must authenticate first."
+  | Malformed_message msg -> Printf.printf "Server error: %s\n" msg
+  | _ -> print_endline "Something went wrong joining the session."
+
 (** Display the main menu after authentication. *)
-let rec main_menu client username =
+let rec main_menu client =
   print_endline "\nWhat would you like to do?";
   print_endline "1. Create a session";
   print_endline "2. Join a session";
   print_endline "3. Quit";
-  print_endline "4. Edit my busy times (sample week)";
-  print_string "\nEnter your choice: ";
-  flush stdout;
-
-  match read_line () with
-  | "1" -> create_session_menu client >>= fun () -> main_menu client username
-  | "2" -> join_session_menu client username
+  print_endline "4. Import and replace my schedule";
+  print_endline "5. Edit my busy times";
+  print_endline "6. Show group availability";
+  match prompt "\nEnter your choice: " with
   | "3" ->
       print_endline "Goodbye!";
       Lwt.return_unit
-  | "4" ->
-      edit_calendar ();
-      main_menu client username
-  | _ ->
-      print_endline "Invalid choice. Please try again.";
-      main_menu client username
-
-(** Prompt the user for information and create a session. *)
-and create_session_menu client =
-  print_string "\nEnter session name: ";
-  flush stdout;
-  let name = read_line () in
-
-  print_string "Enter session password (leave blank for none): ";
-  flush stdout;
-  let password = optional_password (read_line ()) in
-
-  print_endline "\nCreating session...";
-
-  Client.create_session client name password >>= fun response ->
-  begin match response with
-  | When3meet.Server_requests.Success ->
-      print_endline "Session created successfully!"
-  | When3meet.Server_requests.Session_already_exists ->
-      print_endline "A session with that name already exists."
-  | When3meet.Server_requests.Not_authenticated ->
-      print_endline "You must authenticate first."
-  | When3meet.Server_requests.Malformed_message msg ->
-      Printf.printf "Server error: %s\n" msg
-  | _ -> print_endline "Something went wrong creating the session."
-  end;
-
-  Lwt.return_unit
-
-and join_session_menu client username =
-  print_string "\nEnter session code: ";
-  flush stdout;
-  let code = read_line () in
-
-  print_string "Enter session password (leave blank for none): ";
-  flush stdout;
-  let password = optional_password (read_line ()) in
-
-  print_endline "\nJoining session...";
-
-  Client.join_session client code password >>= fun response ->
-  begin match response with
-  | When3meet.Server_requests.Success ->
-      print_endline "Joined session successfully!"
-  | When3meet.Server_requests.Nonexistent_session ->
-      print_endline "That session does not exist."
-  | When3meet.Server_requests.Password_incorrect ->
-      print_endline "Incorrect session password."
-  | When3meet.Server_requests.Not_authenticated ->
-      print_endline "You must authenticate first."
-  | When3meet.Server_requests.Malformed_message msg ->
-      Printf.printf "Server error: %s\n" msg
-  | _ -> print_endline "Something went wrong joining the session."
-  end;
-
-  Lwt.return_unit
+  | choice ->
+      Lwt.catch
+        (fun () ->
+          match choice with
+          | "1" -> create_session_menu client
+          | "2" -> join_session_menu client
+          | "4" -> import_calendar client
+          | "5" -> edit_calendar client
+          | "6" -> show_availability client
+          | _ ->
+              print_endline "Invalid choice. Please try again.";
+              Lwt.return_unit)
+        (function
+          | Sys_error msg | Failure msg | Invalid_argument msg ->
+              print_endline msg;
+              Lwt.return_unit
+          | exn -> Lwt.fail exn)
+      >>= fun () -> main_menu client
 
 (** Authenticate the user and start the application. *)
 let () =
@@ -119,16 +142,13 @@ let () =
   Lwt_main.run
     ( Client.connect () >>= fun client ->
       print_endline "Connected to When3Meet server!";
-      print_string "Enter your username: ";
-      flush stdout;
-
-      let username = read_line () in
+      let username = String.trim (prompt "Enter your username: ") in
 
       Client.authenticate client username >>= fun response ->
       match response with
       | When3meet.Server_requests.Success ->
           Printf.printf "\nWelcome, %s!\n" username;
-          main_menu client username
+          main_menu client
       | When3meet.Server_requests.Already_authenticated ->
           print_endline "You are already authenticated.";
           Lwt.return_unit
@@ -138,4 +158,3 @@ let () =
       | _ ->
           print_endline "Authentication failed.";
           Lwt.return_unit )
-(** Prompt the user for information and join a session. *)

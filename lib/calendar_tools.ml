@@ -467,9 +467,76 @@ let rle_to_json runs =
       in
       Yojson.Safe.to_string (`List (List.map encode runs)))
 
-(* Icalendar handles the file grammar, folding, escaping and property parsing.
-   This adapter only translates its values into our scheduling model. *)
+(* Prepare iCalendar imports and translate their parsed events into the
+   scheduling model. *)
 module Ical = struct
+  (* The parser needs DTSTART even for a cancelled exception, and its parsed
+     UNTIL loses the distinction between a date and midnight UTC. Handle those
+     two cases while the original content lines are still available. *)
+  let parse input =
+    let newline = Str.global_replace (Str.regexp "\r\n") "\n" input in
+    let unfolded = Str.global_replace (Str.regexp "\n[ \t]") "" newline in
+    let depth = ref 0 and start = ref None and until = ref None in
+    let cancelled = ref false and recurrence_id = ref None in
+    let property line =
+      let n = String.length line in
+      let stop c = Option.value ~default:n (String.index_opt line c) in
+      let key_end = min (stop ';') (stop ':') in
+      String.uppercase_ascii (String.sub line 0 key_end)
+    in
+    let value line =
+      match String.rindex_opt line ':' with
+      | None -> ""
+      | Some i -> String.sub line (i + 1) (String.length line - i - 1)
+    in
+    let event_end text =
+      (match (!start, !until) with
+      | Some a, Some b when String.length a = 8 <> (String.length b = 8) ->
+          invalid_arg "UNTIL must have the same date type as DTSTART."
+      | _ -> ());
+      match (!start, !cancelled, !recurrence_id) with
+      | None, true, Some id -> "DTSTART" ^ id ^ "\n" ^ text
+      | _ -> text
+    in
+    let line text =
+      let key = property text in
+      match (key, !depth) with
+      | "END", 1 when String.uppercase_ascii text = "END:VEVENT" ->
+          depth := 0;
+          event_end text
+      | _ ->
+          (match (key, !depth) with
+          | "BEGIN", 0 when String.uppercase_ascii text = "BEGIN:VEVENT" ->
+              depth := 1;
+              start := None;
+              until := None;
+              recurrence_id := None;
+              cancelled := false
+          | "BEGIN", d when d > 0 -> incr depth
+          | "END", d when d > 1 -> decr depth
+          | "DTSTART", 1 -> start := Some (value text)
+          | "STATUS", 1 ->
+              cancelled := String.uppercase_ascii (value text) = "CANCELLED"
+          | "RECURRENCE-ID", 1 ->
+              let n = String.length key in
+              recurrence_id := Some (String.sub text n (String.length text - n))
+          | "RRULE", 1 ->
+              let until_value part =
+                match String.split_on_char '=' part with
+                | [ "UNTIL"; limit ] -> Some limit
+                | _ -> None
+              in
+              until :=
+                String.split_on_char ';' (String.uppercase_ascii (value text))
+                |> List.find_map until_value
+          | _ -> ());
+          text
+    in
+    try
+      String.split_on_char '\n' unfolded
+      |> List.map line |> String.concat "\n" |> Icalendar.parse
+    with Invalid_argument message -> Error message
+
   let date (year, month, day) = { year; month; day }
 
   let timestamp timezone stamp =
@@ -496,7 +563,6 @@ module Ical = struct
         timestamp (Tzid ((if global then "/" else "") ^ name)) value
 
   let event (source : Icalendar.event) =
-    if source.rrule <> None then fail "recurring events are not supported";
     let dtend =
       match source.dtend_or_duration with
       | None -> None
@@ -527,50 +593,71 @@ module Ical = struct
         | `Transparency (_, `Opaque) -> { event with transparency = Opaque }
         | `Transparency (_, `Transparent) ->
             { event with transparency = Transparent }
-        | `Rdate _ | `Exdate _ | `Recur_id _ ->
-            fail "recurring events are not supported"
-        | `Iana_prop (name, _, _)
-          when List.mem
-                 (String.uppercase_ascii name)
-                 [
-                   "DTEND";
-                   "DURATION";
-                   "RRULE";
-                   "RDATE";
-                   "EXDATE";
-                   "EXRULE";
-                   "RECURRENCE-ID";
-                   "STATUS";
-                   "TRANSP";
-                 ] -> fail ("unsupported scheduling property: " ^ name)
+        | `Iana_prop (name, _, _) when Calendar_recurrence.scheduling_field name
+          -> fail ("unsupported scheduling property: " ^ name)
         | _ -> event)
       initial source.props
 
-  let parse input =
-    let _, components = result_exn (Icalendar.parse input) in
-    let events =
-      List.filter_map
-        (function
-          | `Event value -> Some (event value)
-          | _ -> None)
-        components
-    in
-    validate_events_exn events;
-    events
+  let zoned (params, value) =
+    match value with
+    | `Datetime (`With_tzid _) -> true
+    | `Datetime (`Local _) ->
+        Icalendar.Params.mem (Icalendar.Iana_param "TZID") params
+    | _ -> false
+
+  let needs_expansion ~utc (e : Icalendar.event) =
+    e.rrule <> None
+    || List.exists Calendar_recurrence.occurrence_property e.props
+    || utc
+       && (zoned e.dtstart
+          ||
+          match e.dtend_or_duration with
+          | Some (`Dtend field) -> zoned field
+          | _ -> false)
 end
 
-let ical_to_events input = protect (fun () -> Ical.parse input)
+let default_recurrence_window () : interval =
+  let year = (Unix.gmtime (Unix.time ())).tm_year + 1900 in
+  let jan y = seconds_of_local { year = y; month = 1; day = 1 } midnight in
+  { start_time = jan (year - 1); end_time = jan (year + 2) }
 
-let ical_to_event input =
-  match ical_to_events input with
+let ical_to_events ?window ?(utc = false) input =
+  protect (fun () ->
+      let _, components = result_exn (Ical.parse input) in
+      let events =
+        List.filter_map
+          (function
+            | `Event e -> Some e
+            | _ -> None)
+          components
+      in
+      let events =
+        if List.exists (Ical.needs_expansion ~utc) events then
+          let window =
+            match window with
+            | Some w -> w
+            | None -> default_recurrence_window ()
+          in
+          result_exn
+            (Calendar_recurrence.expand ~start_time:window.start_time
+               ~end_time:window.end_time ~events components)
+        else events
+      in
+      let events = List.map Ical.event events in
+      validate_events_exn events;
+      events)
+
+let ical_to_event ?window input =
+  match ical_to_events ?window input with
   | Error message -> Error message
   | Ok [ event ] -> Ok event
   | Ok _ -> Error "iCalendar: expected exactly one VEVENT"
 
-let validate_ical input = Result.map (fun _ -> ()) (ical_to_events input)
+let validate_ical ?window input =
+  Result.map (fun _ -> ()) (ical_to_events ?window input)
 
 (* A calendar import always produces an array, even for one VEVENT. *)
-let ical_to_json text =
-  match ical_to_events text with
+let ical_to_json ?window text =
+  match ical_to_events ?window text with
   | Error message -> Error message
   | Ok events -> events_to_json events
