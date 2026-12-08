@@ -102,5 +102,5 @@ let run () =
       Printf.eprintf
         "Could not reach a When3Meet server on port %d.\n\
          Start one in another terminal with: dune exec when3meet-server\n"
-        (Server_requests.port ());
+        Server_requests.port;
       exit 1
