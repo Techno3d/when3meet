@@ -30,6 +30,12 @@ let show : Tui_app.action -> string = function
       Printf.sprintf "Join_session %S %S" name
         (Option.value password ~default:"<none>")
   | Import_calendar path -> Printf.sprintf "Import_calendar %S" path
+  | Open_calendar -> "Open_calendar"
+  | Save_edits edits ->
+      Week_editor.Slots.bindings edits
+      |> List.map (fun ((date, seconds), busy) ->
+          Printf.sprintf "%s@%d=%b" date seconds busy)
+      |> String.concat " " |> ( ^ ) "Save_edits "
 
 let assert_action = assert_equal ~printer:show
 
@@ -46,7 +52,7 @@ let hints model = List.map snd (Tui_app.frame model).hints
 let on_menu model =
   match model.Tui_app.screen with
   | Menu _ -> true
-  | Form _ -> false
+  | Form _ | Calendar _ -> false
 
 (* The screens a user passes through. *)
 let signed_in = Tui_app.signed_in Tui_app.start ~name:"chris" Success
@@ -127,8 +133,8 @@ let menu_tests =
                "Show group availability";
              ] );
          ( "unbuilt_actions_say_so_once_in_a_session" >:: fun _ ->
-           assert_text "Edit my busy times: coming soon."
-             (open_row "Edit my busy times" in_session).message );
+           assert_text "Show group availability: coming soon."
+             (open_row "Show group availability" in_session).message );
          ( "the_last_row_quits" >:: fun _ ->
            assert_action Quit (action_of [ press `End ] signed_in);
            assert_action Quit
@@ -240,7 +246,7 @@ let import_tests =
            assert_action (Import_calendar "~/week.ics")
              (action_of (write "~/week.ics") import) );
          ( "success_returns_to_the_menu_with_a_count" >:: fun _ ->
-           let model = Tui_app.imported import 4 in
+           let model = Tui_app.saved import 4 in
            assert_bool "menu" (on_menu model);
            assert_text "Schedule saved (4 events)." model.message;
            assert_text "chris in cs3110" (status model) );
@@ -253,9 +259,83 @@ let import_tests =
            assert_action (Import_calendar "nope.ics") (action_of [] model) );
        ]
 
+let dates =
+  [
+    "2026-12-06";
+    "2026-12-07";
+    "2026-12-08";
+    "2026-12-09";
+    "2026-12-10";
+    "2026-12-11";
+    "2026-12-12";
+  ]
+
+(* One saved event: Monday 10:00 to 11:00. *)
+let monday_class =
+  Block_calendar.
+    {
+      starts = { date = "2026-12-07"; seconds = 10 * 3600 };
+      ends = { date = "2026-12-07"; seconds = 11 * 3600 };
+    }
+
+let calendar = Tui_app.editing in_session ~dates [ monday_class ]
+let slots list = Week_editor.Slots.of_seq (List.to_seq list)
+let right = press (`Arrow `Right)
+let left = press (`Arrow `Left)
+
+(* The grid's header is on screen row 3, so 09:00 is row 4 and 10:00 is row 6.
+   Sunday's cells start at column 7 and Monday's at column 14. *)
+let click_cell x y =
+  [ `Mouse (`Press `Left, (x, y), []); `Mouse (`Release, (x, y), []) ]
+
+let calendar_tests =
+  "calendar"
+  >::: [
+         ( "choosing_edit_asks_for_the_saved_schedule" >:: fun _ ->
+           let downs = List.init (row "Edit my busy times") (fun _ -> down) in
+           assert_action Open_calendar (action_of downs in_session) );
+         ( "shows_the_week_and_the_saved_busy_times" >:: fun _ ->
+           assert_shows calendar "Week of 2026-12-06 (UTC)";
+           assert_shows calendar "Mon";
+           assert_shows calendar "Busy";
+           assert_equal
+             [ "Busy/free"; "Scroll"; "Week"; "Save"; "Cancel" ]
+             (hints calendar) );
+         ( "enter_saves_the_cells_that_were_clicked" >:: fun _ ->
+           assert_action
+             (Save_edits (slots [ (("2026-12-06", 9 * 3600), true) ]))
+             (action_of (click_cell 8 4) calendar);
+           assert_action
+             (Save_edits (slots [ (("2026-12-07", 10 * 3600), false) ]))
+             (action_of (click_cell 15 6) calendar) );
+         ( "enter_with_no_changes_saves_no_edits" >:: fun _ ->
+           assert_action (Save_edits (slots [])) (action_of [] calendar) );
+         ( "left_and_right_change_the_week" >:: fun _ ->
+           assert_shows (after [ right ] calendar) "Week of 2026-12-13";
+           assert_shows (after [ left ] calendar) "Week of 2026-11-29";
+           assert_shows (after [ right; left ] calendar) "Week of 2026-12-06" );
+         ( "edits_are_kept_while_browsing_other_weeks" >:: fun _ ->
+           assert_action
+             (Save_edits (slots [ (("2026-12-06", 9 * 3600), true) ]))
+             (action_of (click_cell 8 4 @ [ right; left ]) calendar) );
+         ( "escape_returns_to_the_menu_without_saving" >:: fun _ ->
+           let model, action =
+             Tui_app.handle ~height (after (click_cell 8 4) calendar) escape
+           in
+           assert_action Continue action;
+           assert_bool "menu" (on_menu model) );
+         ( "q_does_not_quit_here" >:: fun _ ->
+           assert_action Continue
+             (snd (Tui_app.handle ~height calendar (press (`ASCII 'q')))) );
+         ( "saving_returns_to_the_menu_with_a_count" >:: fun _ ->
+           let model = Tui_app.saved calendar 5 in
+           assert_bool "menu" (on_menu model);
+           assert_text "Schedule saved (5 events)." model.message );
+       ]
+
 let anywhere_tests =
   let screens =
-    [ Tui_app.start; signed_in; in_session; create; join; import ]
+    [ Tui_app.start; signed_in; in_session; create; join; import; calendar ]
   in
   "anywhere"
   >::: [
@@ -299,5 +379,6 @@ let () =
            menu_tests;
            session_tests;
            import_tests;
+           calendar_tests;
            anywhere_tests;
          ])

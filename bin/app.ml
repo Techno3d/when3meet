@@ -21,6 +21,13 @@ let perform client model (action : Tui_app.action) =
     | Ok reply -> answered reply
     | Error reason -> Tui_app.failed model reason
   in
+  let save events =
+    reply
+      (fun () -> Client.save_schedule client events)
+      (function
+        | Success -> Tui_app.saved model (List.length events)
+        | refused -> Tui_app.failed model (Tui_app.explain refused))
+  in
   match action with
   | Continue | Quit -> model
   | Authenticate name ->
@@ -39,12 +46,18 @@ let perform client model (action : Tui_app.action) =
       match Calendar_file.load path with
       | exception (Failure reason | Sys_error reason) ->
           Tui_app.failed model reason
-      | events ->
-          reply
-            (fun () -> Client.save_schedule client events)
-            (function
-              | Success -> Tui_app.imported model (List.length events)
-              | refused -> Tui_app.failed model (Tui_app.explain refused)))
+      | events -> save events)
+  | Open_calendar ->
+      reply
+        (fun () -> Client.get_schedule client)
+        (fun events ->
+          let dates, _ = Week_schedule.week "" in
+          Tui_app.editing model ~dates (Week_schedule.blocks events))
+  | Save_edits edits ->
+      (* Fetch again so the edits apply to what the server holds now. *)
+      reply
+        (fun () -> Client.get_schedule client)
+        (fun events -> save (Week_schedule.apply edits events))
 
 let screens client =
   let term = Term.create ~mouse:true () in

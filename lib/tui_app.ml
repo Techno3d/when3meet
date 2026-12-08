@@ -3,8 +3,9 @@ open Notty
 (** What the full-screen client shows and how it reacts. A value of type {!t} is
     everything on screen. [handle] turns one key press or click into the next
     value and says when something outside must happen; the outcome comes back
-    through [signed_in], [entered], [imported] or [failed]. Nothing here touches
-    the terminal, the network or the disk, so every step can be tested. *)
+    through [signed_in], [entered], [editing], [saved] or [failed]. Nothing here
+    touches the terminal, the network or the disk, so every step can be tested.
+*)
 
 (** Every form is a heading and one or two text boxes. *)
 type purpose =
@@ -19,9 +20,16 @@ type form = {
   focus : int;  (** The box being typed in. *)
 }
 
+type calendar = {
+  dates : string list;  (** The seven days shown, Sunday first. *)
+  blocks : Block_calendar.interval list;  (** The user's saved busy times. *)
+  editor : Week_editor.t;
+}
+
 type screen =
   | Form of form
   | Menu of Tui_list.t
+  | Calendar of calendar
 
 type t = {
   screen : screen;
@@ -39,6 +47,9 @@ type action =
   | Create_session of string * string option  (** Name and password. *)
   | Join_session of string * string option
   | Import_calendar of string  (** A file path. *)
+  | Open_calendar  (** Fetch the user's schedule, then call {!editing}. *)
+  | Save_edits of bool Week_editor.Slots.t
+      (** Apply these grid changes to the user's schedule and save it. *)
 
 type spec = {
   heading : string;
@@ -83,6 +94,7 @@ let start = { screen = form Sign_in; user = None; session = None; message = "" }
 
 type choice =
   | Open of purpose
+  | Edit
   | Soon  (** Not built yet. *)
   | Leave
 
@@ -91,7 +103,7 @@ let choices =
     ("Create a session", Open Create);
     ("Join a session", Open Join);
     ("Import my calendar", Open Import);
-    ("Edit my busy times", Soon);
+    ("Edit my busy times", Edit);
     ("Show group availability", Soon);
     ("Quit", Leave);
   ]
@@ -105,16 +117,21 @@ let content_row = 3
 let indent = 2
 let field_width = 40
 let menu_height height = max 0 (Tui_frame.body_height height - content_row)
+
+(* The week grid starts one row higher, straight after the heading. *)
+let grid_row = 2
+let grid_height height = max 0 (Tui_frame.body_height height - grid_row)
 let say model message = ({ model with message }, Continue)
 
 (* Act on a menu row. *)
 let choose model index =
   match List.nth choices index with
   | _, Leave -> (model, Quit)
-  | _, (Soon | Open Import) when model.session = None ->
+  | _, (Edit | Soon | Open Import) when model.session = None ->
       say model "Create or join a session first."
   | _, Open purpose ->
       ({ model with screen = form purpose; message = "" }, Continue)
+  | _, Edit -> (model, Open_calendar)
   | label, Soon -> say model (label ^ ": coming soon.")
 
 (* Act on a filled-in form. *)
@@ -141,7 +158,8 @@ let handle ~height model event =
   let on form = ({ model with screen = Form form }, Continue) in
   match (event, model.screen) with
   | `Key (`ASCII 'C', [ `Ctrl ]), _ -> (model, Quit)
-  | `Key (`Escape, _), Form { purpose = Create | Join | Import; _ } ->
+  | ( `Key (`Escape, _),
+      (Form { purpose = Create | Join | Import; _ } | Calendar _) ) ->
       ({ model with screen = Menu Tui_list.first; message = "" }, Continue)
   | `Key (`Escape, _), _ -> (model, Quit)
   | `Key (`Enter, _), Form form -> submit model form
@@ -170,6 +188,17 @@ let handle ~height model event =
       | Some list ->
           choose { model with screen = Menu list } (Tui_list.selected list)
       | None -> (model, Continue))
+  | `Key (`Enter, _), Calendar { editor; _ } -> (model, Save_edits editor.edits)
+  | `Key (`Arrow ((`Left | `Right) as side), _), Calendar calendar ->
+      let weeks = if side = `Left then -1 else 1 in
+      let dates = Week_editor.shift ~weeks calendar.dates in
+      ({ model with screen = Calendar { calendar with dates } }, Continue)
+  | event, Calendar ({ dates; blocks; editor } as calendar) ->
+      let editor =
+        Week_editor.handle ~dates ~height:(grid_height height)
+          ~top:(grid_row + 1) blocks editor event
+      in
+      ({ model with screen = Calendar { calendar with editor } }, Continue)
   (* Anything else, including a resize, only redraws. *)
   | _ -> (model, Continue)
 
@@ -202,8 +231,15 @@ let entered model ~name : Server_requests.session_codes -> t = function
       { (menu model ("You are in " ^ name ^ ".")) with session = Some name }
   | reply -> failed model (explain reply)
 
-(** [imported model count] is the screen after [count] events were saved. *)
-let imported model count =
+(** [editing model ~dates blocks] opens the week grid on [dates], showing the
+    user's saved busy times. *)
+let editing model ~dates blocks =
+  let calendar = { dates; blocks; editor = Week_editor.start } in
+  { model with screen = Calendar calendar; message = "" }
+
+(** [saved model count] is the screen after a schedule of [count] events was
+    saved. *)
+let saved model count =
   menu model (Printf.sprintf "Schedule saved (%d events)." count)
 
 (** [view ~width ~height model] draws the current screen's own area, to be
@@ -225,6 +261,11 @@ let view ~width ~height model =
         :: List.mapi
              (fun i (label, box) -> field i label box)
              (List.combine labels boxes)
+    | Calendar { dates; blocks; editor } ->
+        [
+          line (Printf.sprintf "Week of %s (UTC)" (List.hd dates));
+          Week_editor.render ~dates ~height:(grid_height height) blocks editor;
+        ]
     | Menu list ->
         let width = max 0 (width - (2 * indent)) in
         let height = menu_height height in
@@ -250,6 +291,14 @@ let frame model : Tui_frame.t =
     hints =
       (match model.screen with
       | Menu _ -> [ ("↑↓", "Move"); ("Enter", "Select"); ("q", "Quit") ]
+      | Calendar _ ->
+          [
+            ("Drag", "Busy/free");
+            ("↑↓", "Scroll");
+            ("←→", "Week");
+            ("Enter", "Save");
+            ("Esc", "Cancel");
+          ]
       | Form { purpose; boxes; _ } ->
           (if List.length boxes > 1 then [ ("Tab", "Next") ] else [])
           @ [

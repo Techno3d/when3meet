@@ -99,16 +99,20 @@ let apply_edits edits events_with_spans =
   List.concat_map trim events_with_spans
   @ List.map (fun cell -> manual (span cell)) busy
 
-let edit dates events =
-  let events_with_spans = List.map (fun e -> (e, blocking_span e)) events in
+let spans events = List.map (fun e -> (e, blocking_span e)) events
+
+(** The blocks the weekly grid shows as busy. *)
+let blocks events =
   let grid_block (_, span) =
     Option.map
       (fun (i : C.interval) ->
         B.{ starts = grid_time i.start_time; ends = grid_time i.end_time })
       span
   in
-  let edits =
-    Calendar_view.edit_week ~dates
-      (List.filter_map grid_block events_with_spans)
-  in
-  apply_edits edits events_with_spans
+  List.filter_map grid_block (spans events)
+
+(** The events after the user's grid edits. *)
+let apply edits events = apply_edits edits (spans events)
+
+let edit dates events =
+  apply (Calendar_view.edit_week ~dates (blocks events)) events
