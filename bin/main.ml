@@ -1,3 +1,4 @@
+(** Entry point for the terminal menus. [Client] handles WebSocket requests. *)
 open Lwt.Infix
 open When3meet
 

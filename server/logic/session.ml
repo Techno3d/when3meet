@@ -17,7 +17,8 @@ let create_user name = { name = String.trim name; schedule = [] }
 
 let same_name (a : user) (b : user) = a.name = b.name
 
-(** Each room owns its calendars. A returning name keeps its existing one. *)
+(** [add_user session user] modifies session to add the user to the list, if the
+    user hasn't already joined before. *)
 let add_user session user =
   if not (List.exists (same_name user) session.users) then
     session.users <- create_user user.name :: session.users

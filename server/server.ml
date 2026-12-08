@@ -2,7 +2,7 @@ open When3meet
 open When3meet_server_library
 
 (** The port this application starts on. *)
-let port = Server_requests.port ()
+let port = Server_requests.port
 
 (** Testing session for now. *)
 let main_sess = Session.create_session "main"

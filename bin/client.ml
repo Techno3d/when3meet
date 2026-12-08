@@ -8,7 +8,7 @@ let connect () =
   let host =
     Option.value (Sys.getenv_opt "WHEN3MEET_HOST") ~default:"127.0.0.1"
   in
-  let port = Server_requests.port () in
+  let port = Server_requests.port in
   let uri = Uri.make ~scheme:"ws" ~host ~port () in
   let endpoint = `TCP (`IP (Ipaddr.of_string_exn host), `Port port) in
   Websocket_lwt_unix.connect endpoint uri
@@ -23,9 +23,8 @@ let send_request client request =
   in
   Websocket_lwt_unix.write client frame
 
-(** Decode data replies and report a room error if the request returned a
-    status. *)
-let receive client decode =
+(** Receive a response from the server, using [decode] for the expected reply. *)
+let receive_response client decode =
   Websocket_lwt_unix.read client >>= fun frame ->
   match frame.Websocket.Frame.opcode with
   | Websocket.Frame.Opcode.Text ->
@@ -43,7 +42,7 @@ let receive client decode =
   | _ -> Lwt.fail_with "Unexpected WebSocket frame"
 
 let request client message decode =
-  send_request client message >>= fun () -> receive client decode
+  send_request client message >>= fun () -> receive_response client decode
 
 let status client message =
   request client message Server_requests.session_codes_of_yojson
