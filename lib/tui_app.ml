@@ -3,9 +3,9 @@ open Notty
 (** What the full-screen client shows and how it reacts. A value of type {!t} is
     everything on screen. [handle] turns one key press or click into the next
     value and says when something outside must happen; the outcome comes back
-    through [signed_in], [entered], [editing], [saved] or [failed]. Nothing here
-    touches the terminal, the network or the disk, so every step can be tested.
-*)
+    through [signed_in], [entered], [editing], [saved], [grouped] or [failed].
+    Nothing here touches the terminal, the network or the disk, so every step
+    can be tested. *)
 
 (** Every form is a heading and one or two text boxes. *)
 type purpose =
@@ -30,6 +30,7 @@ type screen =
   | Form of form
   | Menu of Tui_list.t
   | Calendar of calendar
+  | Group of Group_view.t
 
 type t = {
   screen : screen;
@@ -48,6 +49,9 @@ type action =
   | Join_session of string * string option
   | Import_calendar of string  (** A file path. *)
   | Open_calendar  (** Fetch the user's schedule, then call {!editing}. *)
+  | Fetch_group of string option
+      (** Ask who is free in the week containing this date, or today when
+          [None], then call {!grouped}. *)
   | Save_edits of bool Week_editor.Slots.t
       (** Apply these grid changes to the user's schedule and save it. *)
 
@@ -95,7 +99,7 @@ let start = { screen = form Sign_in; user = None; session = None; message = "" }
 type choice =
   | Open of purpose
   | Edit
-  | Soon  (** Not built yet. *)
+  | Availability
   | Leave
 
 let choices =
@@ -104,7 +108,7 @@ let choices =
     ("Join a session", Open Join);
     ("Import my calendar", Open Import);
     ("Edit my busy times", Edit);
-    ("Show group availability", Soon);
+    ("Show group availability", Availability);
     ("Quit", Leave);
   ]
 
@@ -121,18 +125,22 @@ let menu_height height = max 0 (Tui_frame.body_height height - content_row)
 (* The week grid starts one row higher, straight after the heading. *)
 let grid_row = 2
 let grid_height height = max 0 (Tui_frame.body_height height - grid_row)
+
+(* The group view has one more line above its grid, describing the cursor. *)
+let group_row = grid_row + 1
+let group_height height = max 0 (grid_height height - 1)
 let say model message = ({ model with message }, Continue)
 
 (* Act on a menu row. *)
 let choose model index =
   match List.nth choices index with
   | _, Leave -> (model, Quit)
-  | _, (Edit | Soon | Open Import) when model.session = None ->
+  | _, (Edit | Availability | Open Import) when model.session = None ->
       say model "Create or join a session first."
   | _, Open purpose ->
       ({ model with screen = form purpose; message = "" }, Continue)
   | _, Edit -> (model, Open_calendar)
-  | label, Soon -> say model (label ^ ": coming soon.")
+  | _, Availability -> (model, Fetch_group None)
 
 (* Act on a filled-in form. *)
 let submit model { purpose; boxes; _ } =
@@ -159,7 +167,7 @@ let handle ~height model event =
   match (event, model.screen) with
   | `Key (`ASCII 'C', [ `Ctrl ]), _ -> (model, Quit)
   | ( `Key (`Escape, _),
-      (Form { purpose = Create | Join | Import; _ } | Calendar _) ) ->
+      (Form { purpose = Create | Join | Import; _ } | Calendar _ | Group _) ) ->
       ({ model with screen = Menu Tui_list.first; message = "" }, Continue)
   | `Key (`Escape, _), _ -> (model, Quit)
   | `Key (`Enter, _), Form form -> submit model form
@@ -199,6 +207,17 @@ let handle ~height model event =
           ~top:(grid_row + 1) blocks editor event
       in
       ({ model with screen = Calendar { calendar with editor } }, Continue)
+  | `Key (`ASCII 'r', []), Group { dates; _ } ->
+      (model, Fetch_group (Some (List.hd dates)))
+  | `Key (`ASCII (('n' | 'p') as key), []), Group { dates; _ } ->
+      let weeks = if key = 'n' then 1 else -1 in
+      (model, Fetch_group (Some (List.hd (Week_editor.shift ~weeks dates))))
+  | event, Group group ->
+      let group =
+        Group_view.handle ~height:(group_height height) ~top:(group_row + 1)
+          group event
+      in
+      ({ model with screen = Group group }, Continue)
   (* Anything else, including a resize, only redraws. *)
   | _ -> (model, Continue)
 
@@ -237,6 +256,16 @@ let editing model ~dates blocks =
   let calendar = { dates; blocks; editor = Week_editor.start } in
   { model with screen = Calendar calendar; message = "" }
 
+(** [grouped model ~dates runs] shows who is free during [dates], given the
+    server's answer. Refreshing or changing week keeps the cursor in place. *)
+let grouped model ~dates runs =
+  let cursor =
+    match model.screen with
+    | Group { cursor; _ } -> cursor
+    | _ -> (0, 0)
+  in
+  { model with screen = Group { dates; runs; cursor }; message = "" }
+
 (** [saved model count] is the screen after a schedule of [count] events was
     saved. *)
 let saved model count =
@@ -266,6 +295,12 @@ let view ~width ~height model =
           line (Printf.sprintf "Week of %s (UTC)" (List.hd dates));
           Week_editor.render ~dates ~height:(grid_height height) blocks editor;
         ]
+    | Group group ->
+        [
+          line (Printf.sprintf "Week of %s (UTC)" (List.hd group.dates));
+          line (Group_view.detail group);
+          Group_view.render ~height:(group_height height) group;
+        ]
     | Menu list ->
         let width = max 0 (width - (2 * indent)) in
         let height = menu_height height in
@@ -291,6 +326,10 @@ let frame model : Tui_frame.t =
     hints =
       (match model.screen with
       | Menu _ -> [ ("↑↓", "Move"); ("Enter", "Select"); ("q", "Quit") ]
+      | Group _ ->
+          [
+            ("←↑↓→", "Move"); ("n/p", "Week"); ("r", "Refresh"); ("Esc", "Back");
+          ]
       | Calendar _ ->
           [
             ("Drag", "Busy/free");

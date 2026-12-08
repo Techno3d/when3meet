@@ -31,6 +31,7 @@ let show : Tui_app.action -> string = function
         (Option.value password ~default:"<none>")
   | Import_calendar path -> Printf.sprintf "Import_calendar %S" path
   | Open_calendar -> "Open_calendar"
+  | Fetch_group date -> "Fetch_group " ^ Option.value date ~default:"<today>"
   | Save_edits edits ->
       Week_editor.Slots.bindings edits
       |> List.map (fun ((date, seconds), busy) ->
@@ -52,7 +53,7 @@ let hints model = List.map snd (Tui_app.frame model).hints
 let on_menu model =
   match model.Tui_app.screen with
   | Menu _ -> true
-  | Form _ | Calendar _ -> false
+  | Form _ | Calendar _ | Group _ -> false
 
 (* The screens a user passes through. *)
 let signed_in = Tui_app.signed_in Tui_app.start ~name:"chris" Success
@@ -132,9 +133,6 @@ let menu_tests =
                "Edit my busy times";
                "Show group availability";
              ] );
-         ( "unbuilt_actions_say_so_once_in_a_session" >:: fun _ ->
-           assert_text "Show group availability: coming soon."
-             (open_row "Show group availability" in_session).message );
          ( "the_last_row_quits" >:: fun _ ->
            assert_action Quit (action_of [ press `End ] signed_in);
            assert_action Quit
@@ -333,9 +331,80 @@ let calendar_tests =
            assert_text "Schedule saved (5 events)." model.message );
        ]
 
+(* The server's answer when chris is busy Monday 10:00 to 11:00. *)
+let runs : Calendar_tools.calendar_rle =
+  let monday_ten = 1796637600L in
+  [
+    {
+      start_time = 1796515200L;
+      end_time = monday_ten;
+      names_free = [ "maya"; "chris" ];
+    };
+    {
+      start_time = monday_ten;
+      end_time = Int64.add monday_ten 3600L;
+      names_free = [ "maya" ];
+    };
+    {
+      start_time = Int64.add monday_ten 3600L;
+      end_time = 1797120000L;
+      names_free = [ "maya"; "chris" ];
+    };
+  ]
+
+let group = Tui_app.grouped in_session ~dates runs
+
+let group_tests =
+  "group availability"
+  >::: [
+         ( "choosing_it_asks_about_this_week" >:: fun _ ->
+           let downs =
+             List.init (row "Show group availability") (fun _ -> down)
+           in
+           assert_action (Fetch_group None) (action_of downs in_session) );
+         ( "shows_the_week_the_counts_and_the_cursor_cell" >:: fun _ ->
+           assert_shows group "Week of 2026-12-06 (UTC)";
+           assert_shows group "Sun 09:00  free: maya, chris  busy: nobody";
+           assert_shows group "2/2";
+           assert_shows group "1/2";
+           assert_equal [ "Move"; "Week"; "Refresh"; "Back" ] (hints group) );
+         ( "moving_the_cursor_changes_the_detail_line" >:: fun _ ->
+           assert_shows
+             (after [ right; down; down ] group)
+             "Mon 10:00  free: maya  busy: chris" );
+         ( "clicking_a_cell_moves_the_cursor" >:: fun _ ->
+           (* The grid's header is on screen row 4, so 10:00 is row 7. *)
+           assert_shows
+             (after [ `Mouse (`Press `Left, (15, 7), []) ] group)
+             "Mon 10:00  free: maya  busy: chris" );
+         ( "r_n_and_p_ask_the_server_again" >:: fun _ ->
+           let asks k = snd (Tui_app.handle ~height group (press (`ASCII k))) in
+           assert_action (Fetch_group (Some "2026-12-06")) (asks 'r');
+           assert_action (Fetch_group (Some "2026-12-13")) (asks 'n');
+           assert_action (Fetch_group (Some "2026-11-29")) (asks 'p') );
+         ( "a_new_answer_keeps_the_cursor" >:: fun _ ->
+           let moved = after [ right; down; down ] group in
+           assert_shows (Tui_app.grouped moved ~dates runs) "Mon 10:00" );
+         ( "escape_returns_to_the_menu_and_q_does_not_quit" >:: fun _ ->
+           let model, action = Tui_app.handle ~height group escape in
+           assert_action Continue action;
+           assert_bool "menu" (on_menu model);
+           assert_action Continue
+             (snd (Tui_app.handle ~height group (press (`ASCII 'q')))) );
+       ]
+
 let anywhere_tests =
   let screens =
-    [ Tui_app.start; signed_in; in_session; create; join; import; calendar ]
+    [
+      Tui_app.start;
+      signed_in;
+      in_session;
+      create;
+      join;
+      import;
+      calendar;
+      group;
+    ]
   in
   "anywhere"
   >::: [
@@ -380,5 +449,6 @@ let () =
            session_tests;
            import_tests;
            calendar_tests;
+           group_tests;
            anywhere_tests;
          ])

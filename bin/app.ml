@@ -53,6 +53,13 @@ let perform client model (action : Tui_app.action) =
         (fun events ->
           let dates, _ = Week_schedule.week "" in
           Tui_app.editing model ~dates (Week_schedule.blocks events))
+  | Fetch_group date ->
+      let dates, window = Week_schedule.week (Option.value date ~default:"") in
+      reply
+        (fun () -> Client.availability client window)
+        (function
+          | RLESuccess runs -> Tui_app.grouped model ~dates runs
+          | RLEFail reason -> Tui_app.failed model reason)
   | Save_edits edits ->
       (* Fetch again so the edits apply to what the server holds now. *)
       reply

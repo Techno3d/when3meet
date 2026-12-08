@@ -62,8 +62,10 @@ let paint ~dates events editor (day, row) =
       done;
       { editor with edits = !edits }
 
-(* The cell drawn at a position, where row 0 is the grid's header. *)
-let cell_at ~height editor (x, y) =
+(** [cell_at ~height ~offset (x, y)] is the cell drawn at a position as (day,
+    row), where [y] counts from the grid's header and [offset] rows are scrolled
+    past, or [None] when no cell is drawn there. *)
+let cell_at ~height ~offset (x, y) =
   let day = (x / column_width) - 1 in
   if
     day < 0 || day >= 7
@@ -71,7 +73,7 @@ let cell_at ~height editor (x, y) =
     || y < 1
     || y > visible height
   then None
-  else Some (day, editor.offset + y - 1)
+  else Some (day, offset + y - 1)
 
 (** [handle ~dates ~height ~top events editor event] is the editor after one
     terminal event, for a grid drawn [height] rows tall with its header on
@@ -79,7 +81,7 @@ let cell_at ~height editor (x, y) =
     that value, and Up and Down scroll. *)
 let handle ~dates ~height ~top events editor event =
   let editor = { editor with offset = clamp ~height editor.offset } in
-  let cell (x, y) = cell_at ~height editor (x, y - top) in
+  let cell (x, y) = cell_at ~height ~offset:editor.offset (x, y - top) in
   let painted position =
     Option.fold ~none:editor ~some:(paint ~dates events editor) (cell position)
   in
