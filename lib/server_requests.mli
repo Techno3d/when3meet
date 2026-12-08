@@ -1,7 +1,8 @@
 (** [Server_requests] represents the types of messages the server expects. *)
 
-val port : unit -> int
-(** WebSocket port shared by the client and server (default 5000). *)
+val port : int
+(** [port] is the WebSocket port read from [WHEN3MEET_PORT] at startup.
+    It defaults to 5050. *)
 
 type authenticate = { user_name : string }
 (** [authenticate] is a request used to get the user's name for session. *)

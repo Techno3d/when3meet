@@ -1,6 +1,6 @@
-let port () =
+let port =
   match Sys.getenv_opt "WHEN3MEET_PORT" with
-  | None -> 5000
+  | None -> 5050
   | Some value -> int_of_string value
 
 type authenticate = { user_name : string } [@@deriving yojson]
