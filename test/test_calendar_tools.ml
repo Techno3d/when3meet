@@ -923,7 +923,7 @@ let () =
             "LOCATION:Library";
             "STATUS:TENTATIVE";
             "TRANSP:OPAQUE";
-            "ORGANIZER:mailto:arjun@example.com";
+            "ORGANIZER:mailto:mark@example.com";
             "ATTENDEE:mailto:maya@example.com";
             "END:VEVENT";
             "END:VCALENDAR";
@@ -949,16 +949,57 @@ let () =
       in
       equal expected (ok (ical_to_event source));
       equal [ expected ] (ok (json_to_events (ok (ical_to_json source)))));
-  List.iter
-    (fun property ->
-      add ("ical/rejects unexpanded recurrence: " ^ property) (fun () ->
-          error (ical_to_events (ical (minimal @ [ property ])))))
-    [
-      "RRULE:FREQ=DAILY;COUNT=2";
-      "RDATE:19700102T000000Z";
-      "EXDATE:19700102T000000Z";
-      "RECURRENCE-ID:19700102T000000Z";
-    ];
+  let range : interval = { start_time = 0L; end_time = 172800L } in
+  let series = ical (minimal @ [ "RRULE:FREQ=DAILY;COUNT=2" ]) in
+  add "ical/series expands into two exact UTC events" (fun () ->
+      let events = ok (ical_to_events ~window:range series) in
+      equal
+        [
+          Some { start_time = 0L; end_time = 10L };
+          Some { start_time = 86400L; end_time = 86410L };
+        ]
+        (List.map (fun event -> ok (event_interval event)) events));
+  add "ical/series validates and JSON round trips through the public API"
+    (fun () ->
+      equal () (ok (validate_ical ~window:range series));
+      equal
+        [ basic; event ~uid:basic.uid 86400 86410 ]
+        (ok (json_to_events (ok (ical_to_json ~window:range series)))));
+  add "ical/folded rule name expands both occurrences" (fun () ->
+      let source = ical (minimal @ [ "RR\r\n ULE:FREQ=DAILY;COUNT=2" ]) in
+      equal [ basic; event 86400 86410 ] (ok (ical_to_events ~window:range source)));
+  let zone = "America/New_York" in
+  let local = [ "UID:office"; "DTSTART;TZID=" ^ zone ^ ":19700101T000000" ] in
+  let starts events = List.map (fun e -> e.dtstart) events in
+  add "ical/timezone observance rule does not turn a meeting into a series" (fun () ->
+      let definition = String.concat "\n" [
+        "BEGIN:VTIMEZONE"; "TZID:Office"; "BEGIN:STANDARD";
+        "DTSTART:19691102T020000"; "TZOFFSETFROM:-0400"; "TZOFFSETTO:-0500";
+        "RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU"; "END:STANDARD"; "END:VTIMEZONE"; "" ] in
+      let source = ical_with [ definition; vevent local ] in
+      equal [ at ~timezone:(Tzid zone) 0 ] (starts (ok (ical_to_events source))));
+  add "ical/UTC import resolves one-off zone without changing default import" (fun () ->
+      let source = ical local in
+      equal [ at ~timezone:(Tzid zone) 0 ] (starts (ok (ical_to_events source)));
+      equal [ at (5 * 3600) ] (starts (ok (ical_to_events ~utc:true source))));
+  add "ical/single event import enforces expanded cardinality" (fun () ->
+      error (ical_to_event ~window:range series);
+      equal basic
+        (ok (ical_to_event ~window:{ range with end_time = 86400L } series)));
+  add "ical/invalid recurrence window" (fun () ->
+      error (ical_to_events ~window:{ range with end_time = 0L } series));
+  add "ical/recurrence window outside calendar years returns an error" (fun () ->
+      error (ical_to_events ~window:{range with end_time = Int64.max_int} series));
+  add "ical/default recurrence window boundaries are midnight on January 1 UTC" (fun () ->
+      let window = default_recurrence_window () in
+      let jan_first offset instant =
+        let t = Unix.gmtime (Int64.to_float instant) in
+        let current = Unix.gmtime (Unix.time ()) in
+        equal (current.tm_year + offset, 0, 1, 0, 0, 0)
+          (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec)
+      in
+      jan_first (-1) window.start_time;
+      jan_first 2 window.end_time);
   add "ical/valid DURATION requires explicit DTEND instead" (fun () ->
       error
         (ical_to_event

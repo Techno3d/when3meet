@@ -1,4 +1,7 @@
-open Yojson.Basic.Util
+let port =
+  match Sys.getenv_opt "WHEN3MEET_PORT" with
+  | None -> 5050
+  | Some value -> int_of_string value
 
 type authenticate = { user_name : string } [@@deriving yojson]
 
@@ -35,6 +38,7 @@ type requests =
   | Join of join_request
   | Create of create_request
   | Send_schedule of send_schedule
+  | Get_schedule
   | Get_cal_rle of calendar_rle_request
   | List_session_users
 [@@deriving yojson]

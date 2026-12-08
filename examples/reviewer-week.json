@@ -1,0 +1,112 @@
+[
+  {
+    "uid": "mark-seminar@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261207T100000Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261207T110000Z", "tzid": null},
+    "summary": "Algorithms seminar",
+    "description": "Bring the graph worksheet.",
+    "location": "Room 101",
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "mark-lunch@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261207T113000Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261207T123000Z", "tzid": null},
+    "summary": "Optional lunch",
+    "description": null,
+    "location": null,
+    "status": "confirmed",
+    "transparency": "transparent"
+  },
+  {
+    "uid": "mark-field-trip@when3meet.example",
+    "dtstart": {"kind": "date", "value": "20261209"},
+    "dtend": null,
+    "summary": "Field trip",
+    "description": null,
+    "location": null,
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "mark-checkout@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261210T151500Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261210T160500Z", "tzid": null},
+    "summary": "Equipment checkout",
+    "description": null,
+    "location": "Media desk",
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "maya-lab@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261207T103000Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261207T113000Z", "tzid": null},
+    "summary": "Physics lab",
+    "description": null,
+    "location": "Room 204",
+    "status": "tentative",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "maya-review@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261207T113000Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261207T123000Z", "tzid": null},
+    "summary": "Cancelled lab review",
+    "description": null,
+    "location": null,
+    "status": "cancelled",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "maya-rehearsal@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261208T150000", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261208T160000", "tzid": null},
+    "summary": "Ensemble rehearsal",
+    "description": "Floating times use the room default.",
+    "location": null,
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "maya-reminder@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261211T130000Z", "tzid": null},
+    "dtend": null,
+    "summary": "Submit lab notes",
+    "description": null,
+    "location": null,
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "mark-advising@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261207T130000Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261207T140000Z", "tzid": null},
+    "summary": "Advising appointment",
+    "description": null,
+    "location": null,
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "mark-tutoring@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261208T100000", "tzid": "Etc/UTC"},
+    "dtend": {"kind": "date_time", "value": "20261208T110000", "tzid": "Etc/UTC"},
+    "summary": "Math tutoring",
+    "description": null,
+    "location": "Study hall",
+    "status": "confirmed",
+    "transparency": "opaque"
+  },
+  {
+    "uid": "mark-shift@when3meet.example",
+    "dtstart": {"kind": "date_time", "value": "20261211T233000Z", "tzid": null},
+    "dtend": {"kind": "date_time", "value": "20261212T093000Z", "tzid": null},
+    "summary": "Overnight observatory shift",
+    "description": null,
+    "location": null,
+    "status": "confirmed",
+    "transparency": "opaque"
+  }
+]

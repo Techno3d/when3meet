@@ -112,25 +112,3 @@ let edit_week ~dates events =
         | _ -> loop offset
       in
       loop 0)
-
-(** [busy_slots ~dates events edits] returns the final busy half-hour intervals
-    for the displayed week, in day and time order. *)
-let busy_slots ~dates events edits =
-  List.concat_map
-    (fun date ->
-      List.init row_count (fun row ->
-          let seconds = (start_hour * 3600) + (row * slot_seconds) in
-          let starts = { date; seconds } in
-          let ends = { date; seconds = seconds + slot_seconds } in
-          let busy =
-            match Slots.find_opt (date, seconds) edits with
-            | Some value -> value
-            | None ->
-                List.exists (fun event -> overlaps event starts ends) events
-          in
-          if busy then Some { starts; ends } else None)
-      |> List.filter_map Fun.id)
-    dates
-
-(** Entry point for the existing demo. *)
-let show_week ~dates events = ignore (edit_week ~dates events)

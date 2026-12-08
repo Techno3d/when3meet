@@ -1,9 +1,17 @@
 (tests
- (names test_block_calendar test_calendar_tools)
- (modules test_block_calendar test_calendar_tools)
- (libraries when3meet notty notty.unix ounit2))
-
+ (names test_block_calendar test_calendar_tools test_recurrence)
+ (modules test_block_calendar test_calendar_tools test_recurrence)
+ (libraries when3meet notty notty.unix ounit2 ptime))
 
 (test
  (name test_server)
+ (modules test_server)
  (libraries when3meet when3meet_server_library ounit2))
+
+(test
+ (name test_meeting)
+ (modules test_meeting)
+ (libraries unix str ptime lwt.unix)
+ (action
+  (run %{test} %{exe:../server/server.exe} %{exe:../bin/main.exe} %{dep:../examples/maya.ics}
+   %{dep:../examples/reviewer-week.json} %{dep:../examples/weekly-lab.ics})))

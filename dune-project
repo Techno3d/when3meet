@@ -7,20 +7,15 @@
 (source
  (github Techno3d/when3meet))
 
-(authors "")
-
-(maintainers "")
-
-(license LICENSE)
-
-(documentation https://url/to/documentation)
+(authors "Team 11: John Street")
 
 (package
  (name when3meet)
- (synopsis "A short synopsis")
- (description "A longer description")
- (depends ocaml yojson ptime (icalendar (= 0.1.13)))
- (tags
-  ("add topics" "to describe" your project)))
+ (synopsis "Find group meeting times in the terminal")
+ (description "Share calendars in a WebSocket room and edit weekly availability in the terminal.")
+ (depends
+  (ocaml (>= 5.3)) yojson ptime timedesc (icalendar (= 0.1.13)) notty
+  ppx_deriving_yojson lwt lwt_ppx websocket websocket-lwt-unix
+  conduit-lwt-unix uri ipaddr mirage-crypto-rng (ounit2 :with-test)))
 
 ; See the complete stanza docs at https://dune.readthedocs.io/en/stable/reference/dune-project/index.html
