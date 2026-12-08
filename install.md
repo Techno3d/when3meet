@@ -34,8 +34,8 @@ opam exec -- dune exec when3meet-client
 
 ## 3. Try a shared calendar
 
-1. Enter **Mark** in the first client. Choose **1** to create a room named `study` and leave the password blank. Choose **4** to import `examples/weekly-lab.ics`.
-2. Enter **Maya** in the second client. Choose **2** to join `study` with the blank password. Choose **4** to import `examples/maya.ics`.
+1. Enter any name in the first client. Choose **1** to create a room named `study` and leave the password blank. Choose **4** to import `examples/weekly-lab.ics`.
+2. Enter any other name (e.g. "Maya") in the second client. Choose **2** to join `study` with the blank password. Choose **4** to import `examples/maya.ics`.
 3. In either client, choose **6** and enter `2026-12-07`. Both people are busy that Monday from 10:30 to 11:00 UTC.
 
 Choose **3** to quit a client. Press **Ctrl+C** in the server terminal to stop it and clear the rooms.
