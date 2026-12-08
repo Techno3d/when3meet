@@ -7,19 +7,12 @@ open Notty
 
 type t = {
   dates : string list;  (** The seven days shown, Sunday first. *)
+  people : string list;  (** Everyone in the session. *)
   runs : Calendar_tools.calendar_rle;  (** The server's answer for that week. *)
   cursor : int * int;  (** The chosen cell as (day, row). *)
 }
 
 let days = [ "Sun"; "Mon"; "Tue"; "Wed"; "Thu"; "Fri"; "Sat" ]
-
-(** [people group] is everyone the server named at least once. Someone busy for
-    the whole week is never named, so is not counted. *)
-let people group =
-  List.sort_uniq compare
-    (List.concat_map
-       (fun (run : Calendar_tools.calendar_run) -> run.names_free)
-       group.runs)
 
 (* The seconds since midnight at which a row starts. *)
 let seconds row =
@@ -61,9 +54,7 @@ let clock row =
 let detail group =
   let day, row = group.cursor in
   let free = free_at group group.cursor in
-  let busy =
-    List.filter (fun name -> not (List.mem name free)) (people group)
-  in
+  let busy = List.filter (fun name -> not (List.mem name free)) group.people in
   let names = function
     | [] -> "nobody"
     | names -> String.concat ", " names
@@ -100,7 +91,7 @@ let handle ~height ~top group event =
     rows. Each cell shows free/total; a cell where everyone is free is
     highlighted, and so is the cursor. *)
 let render ~height group =
-  let total = List.length (people group) in
+  let total = List.length group.people in
   let cell style text =
     I.(string style (Printf.sprintf "%-6s" text) <|> string A.empty " ")
   in

@@ -42,7 +42,7 @@ let command program args = (program, Array.of_list (program :: args))
 
 let visit client answers =
   let input = String.concat "\n" (answers @ [ "3"; "" ]) in
-  let output = wait (Lwt_process.pmap ~timeout:15. (command client []) input) in
+  let output = wait (Lwt_process.pmap ~timeout:15. (command client [ "--prompts" ]) input) in
   expect output "Goodbye!";
   output
 
@@ -87,7 +87,7 @@ let editor_client client =
   in
   run "stty" [ "rows"; "24"; "cols"; "100" ];
   let original = Unix.tcgetattr Unix.stdin in
-  run client [];
+  run client [ "--prompts" ];
   if Unix.tcgetattr Unix.stdin <> original then
     failwith "Terminal modes changed";
   print_endline "terminal-restored"

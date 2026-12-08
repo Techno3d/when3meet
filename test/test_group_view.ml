@@ -31,7 +31,9 @@ let runs =
     run (time 1 11 30) (time 7 0 0) [ "maya"; "chris" ];
   ]
 
-let group : Group_view.t = { dates; runs; cursor = (0, 0) }
+let group : Group_view.t =
+  { dates; people = [ "chris"; "maya" ]; runs; cursor = (0, 0) }
+
 let at cursor = { group with cursor }
 let assert_names = assert_equal ~printer:(String.concat ", ")
 
@@ -39,8 +41,6 @@ let assert_names = assert_equal ~printer:(String.concat ", ")
 let free_tests =
   "who is free"
   >::: [
-         ( "everyone_is_named_once" >:: fun _ ->
-           assert_names [ "chris"; "maya" ] (Group_view.people group) );
          ( "a_cell_inside_one_run_takes_its_names" >:: fun _ ->
            assert_names [ "maya"; "chris" ] (Group_view.free_at group (0, 0));
            assert_names [ "maya" ] (Group_view.free_at group (1, 2));
@@ -60,10 +60,16 @@ let free_tests =
            assert_names [ "maya" ] (Group_view.free_at group (1, 2));
            assert_names [ "maya" ] (Group_view.free_at group (1, 3));
            assert_names [ "maya"; "chris" ] (Group_view.free_at group (1, 4)) );
-         ( "no_answer_means_nobody" >:: fun _ ->
-           let empty = { group with runs = [] } in
-           assert_names [] (Group_view.people empty);
-           assert_names [] (Group_view.free_at empty (1, 2)) );
+         ( "no_answer_means_nobody_is_free" >:: fun _ ->
+           assert_names [] (Group_view.free_at { group with runs = [] } (1, 2))
+         );
+         ( "someone_busy_all_week_is_still_counted" >:: fun _ ->
+           let group = { group with people = [ "chris"; "maya"; "zed" ] } in
+           assert_text "Mon 10:00  free: maya  busy: chris, zed"
+             (Group_view.detail { group with cursor = (1, 2) });
+           assert_contains
+             (row_text (Group_view.render ~height:31 group) 1)
+             "2/3" );
        ]
 
 let detail_tests =
@@ -145,8 +151,8 @@ let render_tests =
            assert_contains (row_text image 0) "Sun";
            assert_contains (row_text image 1) "19:00";
            assert_contains (row_text image 10) "23:30" );
-         ( "an_empty_answer_draws_zeroes" >:: fun _ ->
-           assert_contains (row_text (draw { group with runs = [] }) 1) "0/0" );
+         ( "an_empty_answer_shows_nobody_free" >:: fun _ ->
+           assert_contains (row_text (draw { group with runs = [] }) 1) "0/2" );
        ]
 
 let () =

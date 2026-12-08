@@ -37,6 +37,9 @@ type t = {
   user : string option;  (** Set once the server accepts a name. *)
   session : string option;  (** Set once a session is created or joined. *)
   message : string;  (** The latest result or error. *)
+  expanded : string * string;
+      (** Repeating events are only filled in from the first of these dates up
+          to the second. *)
 }
 
 (** What the caller must do after an event, before calling the matching function
@@ -94,7 +97,9 @@ let form purpose =
   let boxes = List.map (fun _ -> Tui_input.empty) (spec purpose).labels in
   Form { purpose; boxes; focus = 0 }
 
-let start = { screen = form Sign_in; user = None; session = None; message = "" }
+(** [start ~expanded] is the sign-in screen. *)
+let start ~expanded =
+  { screen = form Sign_in; user = None; session = None; message = ""; expanded }
 
 type choice =
   | Open of purpose
@@ -258,18 +263,27 @@ let editing model ~dates blocks =
 
 (** [grouped model ~dates runs] shows who is free during [dates], given the
     server's answer. Refreshing or changing week keeps the cursor in place. *)
-let grouped model ~dates runs =
+let grouped model ~dates ~people runs =
   let cursor =
     match model.screen with
     | Group { cursor; _ } -> cursor
     | _ -> (0, 0)
   in
-  { model with screen = Group { dates; runs; cursor }; message = "" }
+  { model with screen = Group { dates; people; runs; cursor }; message = "" }
 
 (** [saved model count] is the screen after a schedule of [count] events was
     saved. *)
 let saved model count =
   menu model (Printf.sprintf "Schedule saved (%d events)." count)
+
+(* The heading above a week grid. *)
+let week model dates =
+  let first, last = model.expanded in
+  Printf.sprintf "Week of %s (UTC)" (List.hd dates)
+  ^
+  if List.hd dates < first || List.nth dates 6 >= last then
+    "  Repeating events are not shown this far from today."
+  else ""
 
 (** [view ~width ~height model] draws the current screen's own area, to be
     placed inside {!Tui_frame.render}. *)
@@ -292,12 +306,12 @@ let view ~width ~height model =
              (List.combine labels boxes)
     | Calendar { dates; blocks; editor } ->
         [
-          line (Printf.sprintf "Week of %s (UTC)" (List.hd dates));
+          line (week model dates);
           Week_editor.render ~dates ~height:(grid_height height) blocks editor;
         ]
     | Group group ->
         [
-          line (Printf.sprintf "Week of %s (UTC)" (List.hd group.dates));
+          line (week model group.dates);
           line (Group_view.detail group);
           Group_view.render ~height:(group_height height) group;
         ]
@@ -345,3 +359,11 @@ let frame model : Tui_frame.t =
               ("Esc", if purpose = Sign_in then "Quit" else "Back");
             ]);
   }
+
+(** [draw ~width ~height model] is the whole screen for a terminal of that size,
+    or a request for more room when it is too small for the week grid. *)
+let draw ~width ~height model =
+  if width < 56 || height < 12 then
+    Tui_frame.fit ~width ~rows:height
+      (I.string A.empty "Make the window larger.")
+  else Tui_frame.render ~width ~height (frame model) (view ~width ~height model)

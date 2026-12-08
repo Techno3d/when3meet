@@ -66,6 +66,9 @@ let get_schedule client =
   request client Get_schedule Server_requests.send_schedule_of_yojson
   >|= fun reply -> reply.schedule
 
+let list_users client =
+  request client List_session_users Server_requests.user_list_of_yojson
+
 let availability client interval =
   request client
     (Get_cal_rle { interval; timezone = "UTC" })

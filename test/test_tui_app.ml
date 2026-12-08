@@ -40,12 +40,9 @@ let show : Tui_app.action -> string = function
 
 let assert_action = assert_equal ~printer:show
 
-let screen model =
-  let width = 80 in
-  screen_text
-    (Tui_frame.render ~width ~height (Tui_app.frame model)
-       (Tui_app.view ~width ~height model))
-
+(* Repeating events are filled in for these three years. *)
+let start = Tui_app.start ~expanded:("2025-01-01", "2028-01-01")
+let screen model = screen_text (Tui_app.draw ~width:80 ~height model)
 let assert_shows model part = assert_contains (screen model) part
 let status model = (Tui_app.frame model).status
 let hints model = List.map snd (Tui_app.frame model).hints
@@ -56,7 +53,7 @@ let on_menu model =
   | Form _ | Calendar _ | Group _ -> false
 
 (* The screens a user passes through. *)
-let signed_in = Tui_app.signed_in Tui_app.start ~name:"chris" Success
+let signed_in = Tui_app.signed_in start ~name:"chris" Success
 let in_session = Tui_app.entered signed_in ~name:"cs3110" Success
 
 (* Menu rows, in the order they are drawn. *)
@@ -79,28 +76,26 @@ let sign_in_tests =
   "sign in"
   >::: [
          ( "starts_signed_out_on_the_sign_in_form" >:: fun _ ->
-           assert_text "not signed in" (status Tui_app.start);
-           assert_shows Tui_app.start "Username";
-           assert_equal [ "Sign in"; "Quit" ] (hints Tui_app.start) );
+           assert_text "not signed in" (status start);
+           assert_shows start "Username";
+           assert_equal [ "Sign in"; "Quit" ] (hints start) );
          ( "enter_sends_the_trimmed_name" >:: fun _ ->
            assert_action (Authenticate "chris")
-             (action_of (write "  chris ") Tui_app.start) );
+             (action_of (write "  chris ") start) );
          ( "a_blank_name_is_refused_without_asking_the_server" >:: fun _ ->
            List.iter
              (fun text ->
                let model, action =
-                 Tui_app.handle ~height (after (write text) Tui_app.start) enter
+                 Tui_app.handle ~height (after (write text) start) enter
                in
                assert_action Continue action;
                assert_text "Fill in the username." model.message)
              [ ""; "   " ] );
          ( "q_is_typed_not_quit" >:: fun _ ->
-           assert_shows (after (write "q") Tui_app.start) "q";
-           assert_action (Authenticate "q")
-             (action_of (write "q") Tui_app.start) );
+           assert_shows (after (write "q") start) "q";
+           assert_action (Authenticate "q") (action_of (write "q") start) );
          ( "escape_quits" >:: fun _ ->
-           assert_action Quit
-             (snd (Tui_app.handle ~height Tui_app.start escape)) );
+           assert_action Quit (snd (Tui_app.handle ~height start escape)) );
          ( "success_opens_the_menu" >:: fun _ ->
            assert_bool "menu" (on_menu signed_in);
            assert_text "chris" (status signed_in);
@@ -109,7 +104,7 @@ let sign_in_tests =
              (fun (label, _) -> assert_shows signed_in label)
              Tui_app.choices );
          ( "a_refusal_keeps_the_form_and_what_was_typed" >:: fun _ ->
-           let typed = after (write "chris") Tui_app.start in
+           let typed = after (write "chris") start in
            let model =
              Tui_app.signed_in typed ~name:"chris"
                (Malformed_message "Enter a nonblank name")
@@ -352,7 +347,8 @@ let runs : Calendar_tools.calendar_rle =
     };
   ]
 
-let group = Tui_app.grouped in_session ~dates runs
+let people = [ "chris"; "maya" ]
+let group = Tui_app.grouped in_session ~dates ~people runs
 
 let group_tests =
   "group availability"
@@ -384,7 +380,8 @@ let group_tests =
            assert_action (Fetch_group (Some "2026-11-29")) (asks 'p') );
          ( "a_new_answer_keeps_the_cursor" >:: fun _ ->
            let moved = after [ right; down; down ] group in
-           assert_shows (Tui_app.grouped moved ~dates runs) "Mon 10:00" );
+           assert_shows (Tui_app.grouped moved ~dates ~people runs) "Mon 10:00"
+         );
          ( "escape_returns_to_the_menu_and_q_does_not_quit" >:: fun _ ->
            let model, action = Tui_app.handle ~height group escape in
            assert_action Continue action;
@@ -395,16 +392,7 @@ let group_tests =
 
 let anywhere_tests =
   let screens =
-    [
-      Tui_app.start;
-      signed_in;
-      in_session;
-      create;
-      join;
-      import;
-      calendar;
-      group;
-    ]
+    [ start; signed_in; in_session; create; join; import; calendar; group ]
   in
   "anywhere"
   >::: [
@@ -430,14 +418,34 @@ let anywhere_tests =
              (fun model ->
                List.iter
                  (fun (width, height) ->
-                   let image =
-                     Tui_frame.render ~width ~height (Tui_app.frame model)
-                       (Tui_app.view ~width ~height model)
-                   in
+                   let image = Tui_app.draw ~width ~height model in
                    assert_int width (Notty.I.width image);
                    assert_int height (Notty.I.height image))
-                 [ (0, 0); (4, 2); (10, 4); (80, 24); (200, 60) ])
+                 [ (0, 0); (4, 2); (55, 30); (56, 12); (80, 24); (200, 60) ])
              screens );
+         ( "a_window_too_small_for_the_grid_says_so" >:: fun _ ->
+           List.iter
+             (fun (width, height) ->
+               let text = screen_text (Tui_app.draw ~width ~height calendar) in
+               assert_contains text "Make the window larger.";
+               assert_bool "nothing else" (not (contains text "Week of")))
+             [ (55, 30); (80, 11) ];
+           assert_contains
+             (screen_text (Tui_app.draw ~width:56 ~height:12 calendar))
+             "Week of" );
+         ( "weeks_outside_the_filled_in_range_carry_a_note" >:: fun _ ->
+           let note = "Repeating events are not shown this far from today." in
+           let shows model = contains (screen model) note in
+           assert_bool "this week has no note"
+             (not (shows calendar || shows group));
+           let far = Week_editor.shift ~weeks:60 dates in
+           assert_bool "edit screen"
+             (shows (Tui_app.editing in_session ~dates:far []));
+           assert_bool "group screen"
+             (shows (Tui_app.grouped in_session ~dates:far ~people runs));
+           let past = Week_editor.shift ~weeks:(-110) dates in
+           assert_bool "before the range"
+             (shows (Tui_app.editing in_session ~dates:past [])) );
        ]
 
 let () =

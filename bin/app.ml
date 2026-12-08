@@ -55,11 +55,15 @@ let perform client model (action : Tui_app.action) =
           Tui_app.editing model ~dates (Week_schedule.blocks events))
   | Fetch_group date ->
       let dates, window = Week_schedule.week (Option.value date ~default:"") in
+      let ( let* ) = Lwt.bind in
       reply
-        (fun () -> Client.availability client window)
+        (fun () ->
+          let* people = Client.list_users client in
+          let* answer = Client.availability client window in
+          Lwt.return (people, answer))
         (function
-          | RLESuccess runs -> Tui_app.grouped model ~dates runs
-          | RLEFail reason -> Tui_app.failed model reason)
+          | people, RLESuccess runs -> Tui_app.grouped model ~dates ~people runs
+          | _, RLEFail reason -> Tui_app.failed model reason)
   | Save_edits edits ->
       (* Fetch again so the edits apply to what the server holds now. *)
       reply
@@ -73,9 +77,7 @@ let screens client =
     (fun () ->
       let rec loop model =
         let width, height = Term.size term in
-        Term.image term
-          (Tui_frame.render ~width ~height (Tui_app.frame model)
-             (Tui_app.view ~width ~height model));
+        Term.image term (Tui_app.draw ~width ~height model);
         match Term.event term with
         | `End -> ()
         | event -> (
@@ -83,7 +85,10 @@ let screens client =
             | _, Quit -> ()
             | model, action -> loop (perform client model action))
       in
-      loop Tui_app.start)
+      (* Imported repeating events are filled in for this range of dates. *)
+      let range = Calendar_tools.default_recurrence_window () in
+      let day seconds = String.sub (Week_schedule.label seconds) 0 10 in
+      loop (Tui_app.start ~expanded:(day range.start_time, day range.end_time)))
 
 (** [run ()] connects to the server, then takes over the terminal until the user
     quits. The terminal is restored on the way out, including when an exception

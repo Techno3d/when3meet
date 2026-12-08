@@ -135,6 +135,5 @@ let prompts () =
           print_endline "Authentication failed.";
           Lwt.return_unit )
 
-(** [--tui] opens the full-screen client, which is still being built. Without it
-    the client keeps its prompts. *)
-let () = if Array.mem "--tui" Sys.argv then App.run () else prompts ()
+(** The client is full-screen unless started with [--prompts]. *)
+let () = if Array.mem "--prompts" Sys.argv then prompts () else App.run ()
